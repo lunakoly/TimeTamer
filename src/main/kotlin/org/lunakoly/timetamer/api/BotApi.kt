@@ -1,6 +1,7 @@
 package org.lunakoly.timetamer.api
 
 import dev.inmo.tgbotapi.types.message.MarkdownParseMode
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.JoinType
@@ -13,20 +14,33 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.upsert
+import org.lunakoly.timetamer.calendar.GoogleCalendar
+import org.lunakoly.timetamer.calendar.SCHEDULER_EMAIL
+import org.lunakoly.timetamer.db.ChatCalendarTable
 import org.lunakoly.timetamer.db.ChatMemberTable
 import org.lunakoly.timetamer.db.UserTable
 import org.lunakoly.timetamer.db.chatEntryExists
 import org.lunakoly.timetamer.db.userExists
 import org.lunakoly.timetamer.parsing.CompositeTimerFinder
 import org.lunakoly.timetamer.parsing.formatTime
-import org.lunakoly.timetamer.parsing.toGlobal
 import org.lunakoly.timetamer.parsing.toKotlinTimeZone
+import java.io.IOException
+import kotlin.time.Clock
 
-class BotApi(val database: Database) {
+private const val CALENDAR_ACCESS_HELP =
+    "I can't add events yet! In Google Calendar, share the calendar with $SCHEDULER_EMAIL " +
+            "and choose “Make changes to events”."
+
+class BotApi(
+    val database: Database,
+    private val calendar: GoogleCalendar,
+    private val clock: Clock = Clock.System,
+) {
     init {
         transaction(database) {
             SchemaUtils.create(UserTable)
             SchemaUtils.create(ChatMemberTable)
+            SchemaUtils.create(ChatCalendarTable)
         }
     }
 
@@ -141,6 +155,60 @@ class BotApi(val database: Database) {
         context.reply(response)
     }
 
+    suspend fun setCalendar(calendarId: String, context: MessageContext) {
+        if (!calendarId.matches(Regex("""[^@\s]+@[^@\s]+"""))) {
+            context.reply("Send me the calendar ID like this: /set_calendar abc123@group.calendar.google.com")
+            return
+        }
+        val writable = try {
+            calendar.canWrite(calendarId)
+        } catch (_: IOException) {
+            context.reply("I couldn't check the calendar just now. Try again in a bit :)")
+            return
+        }
+        if (!writable) {
+            context.reply("$CALENDAR_ACCESS_HELP\nThen double-check the ID and send /set_calendar again :)")
+            return
+        }
+        transaction(database) {
+            ChatCalendarTable.upsert(ChatCalendarTable.chatId) {
+                it[ChatCalendarTable.chatId] = context.chatId
+                it[ChatCalendarTable.calendarId] = calendarId
+            }
+        }
+        context.reply("Got it! Send /unset_calendar to disconnect.")
+    }
+
+    suspend fun unsetCalendar(context: MessageContext) {
+        transaction(database) {
+            ChatCalendarTable.deleteWhere { ChatCalendarTable.chatId eq context.chatId }
+        }
+        context.reply("Done! I won't add any more events to that calendar from this chat.")
+    }
+
+    enum class ScheduleResult(val message: String) {
+        SUCCESS("Done! I added a one-hour event to your calendar :)"),
+        UNSET("First, send me /set_calendar followed by the calendar ID, then tap here again :)"),
+        NO_ACCESS("$CALENDAR_ACCESS_HELP Then tap here again :)"),
+        FAILED("I couldn't add the event just now. Try again in a bit :)"),
+    }
+
+    suspend fun schedule(chatId: Long, button: ScheduleButton): ScheduleResult {
+        val calendarId = transaction(database) {
+            ChatCalendarTable.select(ChatCalendarTable.calendarId)
+                .where { ChatCalendarTable.chatId eq chatId }
+                .singleOrNull()?.get(ChatCalendarTable.calendarId)
+        } ?: return ScheduleResult.UNSET
+        return try {
+            when (calendar.trySchedule(calendarId, button.eventId, button.start)) {
+                true -> ScheduleResult.SUCCESS
+                false -> ScheduleResult.NO_ACCESS
+            }
+        } catch (_: IOException) {
+            ScheduleResult.FAILED
+        }
+    }
+
     suspend fun onGroupChatMessage(text: String, context: MessageContext) {
         val senderTimeZone = transaction(database) {
             UserTable
@@ -169,13 +237,14 @@ class BotApi(val database: Database) {
             }
             .mapNotNullTo(mutableSetOf()) { (_, timezone) -> timezone.toKotlinTimeZone() }
 
+        val date = clock.now().toLocalDateTime(senderTimeZone).date
         CompositeTimerFinder.WITH_ALL_LANGUAGES.findTime(text).forEach { (time, _, match) ->
+            val start = LocalDateTime(date, time).toInstant(senderTimeZone)
             val rendered = (participantTimeZones + senderTimeZone).joinToString("\n") {
-                val senderTime = time.toGlobal(senderTimeZone).toInstant(senderTimeZone)
-                val participantTime = senderTime.toLocalDateTime(it)
+                val participantTime = start.toLocalDateTime(it)
                 "${it.id}: ${participantTime.time.formatTime(it)}"
             }
-            context.reply(rendered, quote = match.value)
+            context.reply(rendered, quote = match.value, scheduleButton = ScheduleButton(start))
         }
     }
 }

@@ -15,6 +15,7 @@ import dev.inmo.tgbotapi.types.message.ParseMode
 import dev.inmo.tgbotapi.types.message.abstracts.CommonMessage
 import dev.inmo.tgbotapi.utils.RiskFeature
 import org.lunakoly.timetamer.api.MessageContext
+import org.lunakoly.timetamer.api.ScheduleButton
 import org.lunakoly.timetamer.quote
 
 class RealMessageContext(
@@ -33,11 +34,12 @@ class RealMessageContext(
         text: String,
         parseMode: ParseMode?,
         quote: String?,
+        scheduleButton: ScheduleButton?,
     ) {
         with(telegramBot) {
             when (quote) {
                 null -> reply(message, text, parseMode = parseMode)
-                else -> quote(message, text, quote)
+                else -> quote(message, text, quote, scheduleButton)
             }
         }
     }

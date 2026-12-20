@@ -2,6 +2,7 @@ package org.lunakoly.timetamer.test.api
 
 import dev.inmo.tgbotapi.types.message.ParseMode
 import org.lunakoly.timetamer.api.MessageContext
+import org.lunakoly.timetamer.api.ScheduleButton
 
 data class TestMessageContext(
     override val senderId: Long,
@@ -10,8 +11,8 @@ data class TestMessageContext(
 ) : MessageContext() {
     override val chatId: Long get() = chat.chatId
 
-    override suspend fun reply(text: String, parseMode: ParseMode?, quote: String?) {
-        chat.messages += TestChat.MessageRecord(text, quote)
+    override suspend fun reply(text: String, parseMode: ParseMode?, quote: String?, scheduleButton: ScheduleButton?) {
+        chat.messages += TestChat.MessageRecord(text, quote, scheduleButton)
     }
 
     override suspend fun isChatMember(userId: Long): Boolean = userId in chat.members

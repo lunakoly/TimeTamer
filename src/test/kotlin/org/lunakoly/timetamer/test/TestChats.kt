@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.lunakoly.timetamer.api.BotApi
 import org.lunakoly.timetamer.db.userExists
 import org.lunakoly.timetamer.db.userTimezone
+import org.lunakoly.timetamer.test.api.TestCalendarClient
 import org.lunakoly.timetamer.test.api.TestChat
 import org.lunakoly.timetamer.test.api.TestMessageContext
 import org.lunakoly.timetamer.test.api.addUser
@@ -15,8 +16,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 class TestChats {
+    private val clock = object : Clock {
+        override fun now() = Instant.parse("2026-07-01T04:00:00Z")
+    }
+
     private fun prepareTempDb(): Database {
         val tempDir = createTempDirectory().toFile()
         val tempDbFile = tempDir.resolve("temp-time-tamer.db")
@@ -29,7 +36,8 @@ class TestChats {
     }
 
     private inline fun testBot(crossinline block: suspend (BotApi) -> Unit) {
-        runBlocking { block(BotApi(prepareTempDb())) }
+        val bot = BotApi(prepareTempDb(), TestCalendarClient().calendar, clock)
+        runBlocking { block(bot) }
     }
 
     private inline fun testSingleUser(crossinline block: suspend (BotApi, TestMessageContext) -> Unit) {

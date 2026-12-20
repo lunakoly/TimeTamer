@@ -14,6 +14,7 @@ data class Environment(
     val DB_URL: String,
     val DB_USER: String,
     val DB_PASSWORD: String,
+    val GOOGLE_SERVICE_ACCOUNT_JSON: String,
 )
 
 fun parseEnvironment(): Environment = when {

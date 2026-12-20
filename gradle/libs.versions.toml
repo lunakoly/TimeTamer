@@ -6,8 +6,12 @@ dotenv-version = "6.5.1"
 tgbotapi-version = "32.0.0"
 sqlite-jdbc-version = "3.53.0.0"
 postgresql-driver-version = "42.7.10"
+google-calendar-version = "v3-rev20261207-2.9.4"
+google-auth-version = "1.61.0"
 
 [libraries]
+google-calendar = { module = "com.google.apis:google-api-services-calendar", version.ref = "google-calendar-version" }
+google-auth = { module = "com.google.auth:google-auth-library-oauth2-http", version.ref = "google-auth-version" }
 kotlinx-datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "kotlinx-datetime-version" }
 kotlin-exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "kotlin-exposed" }
 kotlin-exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "kotlin-exposed" }

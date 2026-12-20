@@ -7,6 +7,11 @@ abstract class MessageContext {
     abstract val authorId: Long
     abstract val chatId: Long
 
-    abstract suspend fun reply(text: String, parseMode: ParseMode? = null, quote: String? = null)
+    abstract suspend fun reply(
+        text: String,
+        parseMode: ParseMode? = null,
+        quote: String? = null,
+        scheduleButton: ScheduleButton? = null,
+    )
     abstract suspend fun isChatMember(userId: Long): Boolean
 }

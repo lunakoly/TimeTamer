@@ -8,6 +8,8 @@ group = "org.lunakoly.timetamer"
 version = "1.0-SNAPSHOT"
 
 dependencies {
+    implementation(libs.google.calendar)
+    implementation(libs.google.auth)
     implementation(libs.dotenv)
     implementation(libs.kotlinx.datetime)
     implementation(libs.tgbotapi)

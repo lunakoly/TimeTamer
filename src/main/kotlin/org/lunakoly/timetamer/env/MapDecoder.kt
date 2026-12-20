@@ -10,7 +10,7 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.serializer
 
 @OptIn(ExperimentalSerializationApi::class)
-class MapDecoder(private val map: Map<String, String>) : AbstractDecoder() {
+open class MapDecoder(private val map: Map<String, String>) : AbstractDecoder() {
     override val serializersModule: SerializersModule = EmptySerializersModule()
 
     private lateinit var descriptor: SerialDescriptor
