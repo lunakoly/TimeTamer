@@ -103,7 +103,26 @@ class TestCalendar {
     }
 
     @Test
+    fun translationsOnlyOfferSchedulingWhileCalendarIsConnected() = runBlocking {
+        bot.onPrivateChatMessage("Asia/Tokyo", user)
+
+        bot.onGroupChatMessage("at 4", user)
+        val original = chat.messages.last()
+        assertEquals("at 4", original.quote)
+        assertNull(original.scheduleButton)
+
+        connectCalendar()
+        bot.onGroupChatMessage("at 4", user)
+        assertNotNull(chat.messages.last().scheduleButton)
+
+        bot.unsetCalendar(user)
+        bot.onGroupChatMessage("at 4", user)
+        assertEquals(original, chat.messages.last())
+    }
+
+    @Test
     fun eachButtonKeepsTheOriginalAuthorsLocalDateAndTime() = runBlocking {
+        connectCalendar()
         val author = chat.addUser(2L)
         bot.onPrivateChatMessage("Asia/Tokyo", author)
         bot.onPrivateChatMessage("America/New_York", user)

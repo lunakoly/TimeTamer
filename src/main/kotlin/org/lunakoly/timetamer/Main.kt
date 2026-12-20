@@ -27,14 +27,15 @@ import org.lunakoly.timetamer.calendar.GoogleCalendar
 import org.lunakoly.timetamer.env.parseEnvironment
 import org.lunakoly.timetamer.util.isCommand
 
+private fun CallbackDataInlineKeyboardButton.asMarkup() = InlineKeyboardMarkup(listOf(listOf(this)))
+
 context(bot: TelegramBot)
 suspend fun quote(message: AccessibleMessage, text: String, quote: String, button: ScheduleButton?) {
     val request = SendTextMessage(
         chatId = message.chat.id,
         text = text,
         replyMarkup = button?.let {
-            val schedule = CallbackDataInlineKeyboardButton("Schedule in Google Calendar", it.callbackData)
-            InlineKeyboardMarkup(listOf(listOf(schedule)))
+            CallbackDataInlineKeyboardButton("Schedule in Google Calendar", it.callbackData).asMarkup()
         },
         replyParameters = ReplyParameters(
             chatIdentifier = message.chat.id,

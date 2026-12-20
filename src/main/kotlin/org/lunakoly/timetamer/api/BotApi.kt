@@ -193,12 +193,14 @@ class BotApi(
         FAILED("I couldn't add the event just now. Try again in a bit :)"),
     }
 
+    private fun calendarIdForChat(chatId: Long): String? = transaction(database) {
+        ChatCalendarTable.select(ChatCalendarTable.calendarId)
+            .where { ChatCalendarTable.chatId eq chatId }
+            .singleOrNull()?.get(ChatCalendarTable.calendarId)
+    }
+
     suspend fun schedule(chatId: Long, button: ScheduleButton): ScheduleResult {
-        val calendarId = transaction(database) {
-            ChatCalendarTable.select(ChatCalendarTable.calendarId)
-                .where { ChatCalendarTable.chatId eq chatId }
-                .singleOrNull()?.get(ChatCalendarTable.calendarId)
-        } ?: return ScheduleResult.UNSET
+        val calendarId = calendarIdForChat(chatId) ?: return ScheduleResult.UNSET
         return try {
             when (calendar.trySchedule(calendarId, button.eventId, button.start)) {
                 true -> ScheduleResult.SUCCESS
@@ -220,6 +222,9 @@ class BotApi(
             ?.toKotlinTimeZone()
             ?: return
 
+        val times = CompositeTimerFinder.WITH_ALL_LANGUAGES.findTime(text)
+        if (times.isEmpty()) return
+
         val participantTimeZones = transaction(database) {
             ChatMemberTable
                 .join(
@@ -238,13 +243,15 @@ class BotApi(
             .mapNotNullTo(mutableSetOf()) { (_, timezone) -> timezone.toKotlinTimeZone() }
 
         val date = clock.now().toLocalDateTime(senderTimeZone).date
-        CompositeTimerFinder.WITH_ALL_LANGUAGES.findTime(text).forEach { (time, _, match) ->
+        val hasCalendar = calendarIdForChat(context.chatId) != null
+        times.forEach { (time, _, match) ->
             val start = LocalDateTime(date, time).toInstant(senderTimeZone)
             val rendered = (participantTimeZones + senderTimeZone).joinToString("\n") {
                 val participantTime = start.toLocalDateTime(it)
                 "${it.id}: ${participantTime.time.formatTime(it)}"
             }
-            context.reply(rendered, quote = match.value, scheduleButton = ScheduleButton(start))
+            val button = if (hasCalendar) ScheduleButton(start) else null
+            context.reply(rendered, quote = match.value, scheduleButton = button)
         }
     }
 }
