@@ -12,6 +12,8 @@ import com.google.auth.http.HttpCredentialsAdapter
 import com.google.auth.oauth2.ServiceAccountCredentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
@@ -20,8 +22,8 @@ internal const val ACCESS_ROLE_FIELD = "accessRole"
 
 class GoogleCalendar(private val client: Calendar) {
     companion object {
-        fun fromJson(json: String): GoogleCalendar {
-            val account = json.byteInputStream().use { ServiceAccountCredentials.fromStream(it) }
+        fun fromJson(json: JsonObject): GoogleCalendar {
+            val account = Json.encodeToString(json).byteInputStream().use { ServiceAccountCredentials.fromStream(it) }
             require(account.clientEmail == SCHEDULER_EMAIL) { "Expected credentials for $SCHEDULER_EMAIL" }
             val auth = HttpCredentialsAdapter(account.createScoped(listOf(CalendarScopes.CALENDAR_EVENTS)))
             val client = Calendar.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance()) { request ->

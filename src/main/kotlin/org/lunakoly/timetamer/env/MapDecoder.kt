@@ -1,10 +1,13 @@
 package org.lunakoly.timetamer.env
 
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.AbstractDecoder
 import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.modules.EmptySerializersModule
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.serializer
@@ -28,6 +31,12 @@ open class MapDecoder(private val map: Map<String, String>) : AbstractDecoder() 
 
     override fun decodeString(): String =
         currentValue ?: throw SerializationException("Missing value for $currentName")
+
+    override fun <T> decodeSerializableValue(deserializer: DeserializationStrategy<T>): T =
+        when (deserializer.descriptor) {
+            JsonObject.serializer().descriptor -> Json.decodeFromString(deserializer, decodeString())
+            else -> super.decodeSerializableValue(deserializer)
+        }
 
     override fun decodeInt(): Int =
         currentValue?.toInt()

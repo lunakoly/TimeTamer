@@ -12,6 +12,7 @@ dependencies {
     implementation(libs.google.auth)
     implementation(libs.dotenv)
     implementation(libs.kotlinx.datetime)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.tgbotapi)
     implementation(libs.kotlin.exposed.core)
     implementation(libs.kotlin.exposed.jdbc)

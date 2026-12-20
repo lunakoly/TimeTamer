@@ -5,6 +5,7 @@ package org.lunakoly.timetamer.env
 import io.github.cdimascio.dotenv.Dotenv
 import io.github.cdimascio.dotenv.dotenv
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import org.lunakoly.timetamer.util.wrapExceptions
 import java.io.File
 
@@ -14,7 +15,7 @@ data class Environment(
     val DB_URL: String,
     val DB_USER: String,
     val DB_PASSWORD: String,
-    val GOOGLE_SERVICE_ACCOUNT_JSON: String,
+    val GOOGLE_SERVICE_ACCOUNT_JSON: JsonObject,
 )
 
 fun parseEnvironment(): Environment = when {

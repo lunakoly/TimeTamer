@@ -1,6 +1,7 @@
 [versions]
 kotlin = "2.3.10"
 kotlinx-datetime-version = "0.7.1-0.6.x-compat"
+kotlinx-serialization-version = "1.10.0"
 kotlin-exposed = "1.2.0"
 dotenv-version = "6.5.1"
 tgbotapi-version = "32.0.0"
@@ -13,6 +14,7 @@ google-auth-version = "1.61.0"
 google-calendar = { module = "com.google.apis:google-api-services-calendar", version.ref = "google-calendar-version" }
 google-auth = { module = "com.google.auth:google-auth-library-oauth2-http", version.ref = "google-auth-version" }
 kotlinx-datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "kotlinx-datetime-version" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-version" }
 kotlin-exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "kotlin-exposed" }
 kotlin-exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "kotlin-exposed" }
 dotenv = { group = "io.github.cdimascio", name = "dotenv-kotlin", version.ref = "dotenv-version" }
