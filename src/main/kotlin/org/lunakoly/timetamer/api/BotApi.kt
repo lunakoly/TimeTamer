@@ -3,6 +3,7 @@ package org.lunakoly.timetamer.api
 import dev.inmo.tgbotapi.types.message.MarkdownParseMode
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toInstant
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.and
@@ -25,7 +26,11 @@ import org.lunakoly.timetamer.parsing.CompositeTimerFinder
 import org.lunakoly.timetamer.parsing.formatTime
 import org.lunakoly.timetamer.parsing.toKotlinTimeZone
 import java.io.IOException
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.time.Clock
+
+private val translationDateFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
 private const val CALENDAR_ACCESS_HELP =
     "I can't add events yet! In Google Calendar, share the calendar with $SCHEDULER_EMAIL " +
@@ -222,7 +227,8 @@ class BotApi(
             ?.toKotlinTimeZone()
             ?: return
 
-        val times = CompositeTimerFinder.WITH_ALL_LANGUAGES.findTime(text)
+        val today = clock.now().toLocalDateTime(senderTimeZone).date
+        val times = CompositeTimerFinder.WITH_ALL_LANGUAGES.findTime(text, today)
         if (times.isEmpty()) return
 
         val participantTimeZones = transaction(database) {
@@ -242,16 +248,16 @@ class BotApi(
             }
             .mapNotNullTo(mutableSetOf()) { (_, timezone) -> timezone.toKotlinTimeZone() }
 
-        val date = clock.now().toLocalDateTime(senderTimeZone).date
         val hasCalendar = calendarIdForChat(context.chatId) != null
-        times.forEach { (time, _, match) ->
-            val start = LocalDateTime(date, time).toInstant(senderTimeZone)
+        times.forEach { found ->
+            val start = LocalDateTime(found.date ?: today, found.time).toInstant(senderTimeZone)
             val rendered = (participantTimeZones + senderTimeZone).joinToString("\n") {
-                val participantTime = start.toLocalDateTime(it)
-                "${it.id}: ${participantTime.time.formatTime(it)}"
+                val local = start.toLocalDateTime(it)
+                val time = "${it.id}: ${local.time.formatTime(it)}"
+                if (found.date == null) time else "$time (${local.date.toJavaLocalDate().format(translationDateFormat)})"
             }
             val button = if (hasCalendar) ScheduleButton(start) else null
-            context.reply(rendered, quote = match.value, scheduleButton = button)
+            context.reply(rendered, quote = found.match.value, scheduleButton = button)
         }
     }
 }

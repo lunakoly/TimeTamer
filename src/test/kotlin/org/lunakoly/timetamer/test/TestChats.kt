@@ -135,6 +135,23 @@ class TestChats {
     }
 
     @Test
+    fun datedTranslationsUseLocalCalendarDaysAndSeasonalOffsets() {
+        val chat = TestChat(100L)
+        val author = chat.addUser(1L)
+        val reader = chat.addUser(2L)
+        testBot { bot ->
+            bot.onPrivateChatMessage("Europe/Nicosia", author)
+            bot.onPrivateChatMessage("Asia/Tokyo", reader)
+            bot.translateTimeForMe(reader)
+
+            bot.onGroupChatMessage("Meet at 8 pm on Dec 10?", author)
+            val reply = chat.messages.last()
+            assertEquals("at 8 pm on Dec 10", reply.quote)
+            assertEquals("Asia/Tokyo: 3:00 am (Dec 11)\nEurope/Nicosia: 8:00 pm (Dec 10)", reply.text)
+        }
+    }
+
+    @Test
     fun testOperationsOnMissingUser() = testSingleUser { bot, user ->
         val groupChat = TestChat(100L)
         val userPrivate = groupChat.addUser(user.senderId)

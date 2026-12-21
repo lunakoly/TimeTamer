@@ -1,33 +1,66 @@
 package org.lunakoly.timetamer.parsing
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
 
 data class TimeWithMessage(
     val time: LocalTime,
     val message: String,
     val match: MatchResult,
+    val date: LocalDate? = null,
 )
 
 interface TimeFinder {
-    fun findTime(input: String): List<TimeWithMessage>
+    fun findTime(input: String, today: LocalDate = Clock.System.todayIn(zone)): List<TimeWithMessage>
 }
 
-interface RegexBasedTimeFinder : TimeFinder {
-    val timePattern: Regex
+abstract class RegexBasedTimeFinder(
+    prefixPattern: String,
+    suffixPattern: String,
+    private val dates: DateHints,
+) : TimeFinder {
+    // Without a prefix, require minutes or a suffix so a stray number can't consume a date.
+    private val withoutPrefix = """\d{1,2}(?:[:.]\d{2}|\s*(?:$suffixPattern)\b)"""
+    private val timePattern = """(?:(?<prefix>$prefixPattern)\s*|(?=$withoutPrefix))""" +
+            """(?<hour>\d{1,2})(?:[:.](?<minute>\d{2}))?(?:\s*(?<suffix>$suffixPattern))?"""
+    private val pattern = Regex(
+        """(?U)\b(?:${dates.pattern("before")},?\s+)?$timePattern(?:\s+${dates.pattern("after")})?(?!\w)""",
+        RegexOption.IGNORE_CASE,
+    )
 
-    fun parseMatch(match: MatchResult): TimeWithMessage?
+    protected abstract fun isMorning(match: MatchResult): Boolean
+    protected abstract fun message(match: MatchResult, time: LocalTime): String
 
-    override fun findTime(input: String): List<TimeWithMessage> =
-        timePattern.findAll(input).mapNotNullTo(mutableListOf(), ::parseMatch)
+    private fun parseTime(match: MatchResult, hasDate: Boolean): LocalTime? {
+        val groups = match.groups
+        val hour = groups["hour"]!!.value.toInt()
+        val minute = groups["minute"]?.value?.toInt()
+        val bare = groups["prefix"] == null && groups["suffix"] == null
+        if (bare && (!hasDate || minute == null)) return null
+        if (hour > 23 || (minute ?: 0) > 59) return null
+
+        val corrected = when {
+            bare || hour !in 1..12 -> hour
+            isMorning(match) -> hour % 12
+            else -> hour % 12 + 12
+        }
+        return LocalTime(corrected, minute ?: 0)
+    }
+
+    override fun findTime(input: String, today: LocalDate): List<TimeWithMessage> =
+        pattern.findAll(input).mapNotNull { match ->
+            val date = dates.resolve(match, today)
+            val time = parseTime(match, date != null) ?: return@mapNotNull null
+            TimeWithMessage(time, message(match, time), match, date)
+        }.toList()
 }
 
 class CompositeTimerFinder(val timeFinders: List<TimeFinder>) : TimeFinder {
-    override fun findTime(input: String): List<TimeWithMessage> =
-        timeFinders.flatMap { it.findTime(input) }
-            .groupBy { it.time }
-            .mapValues { it.value.first() }
-            .values
-            .toList()
+    override fun findTime(input: String, today: LocalDate): List<TimeWithMessage> =
+        timeFinders.flatMap { it.findTime(input, today) }
+            .distinctBy { it.date to it.time }
             .sortedBy { it.match.range.first }
 
     companion object {

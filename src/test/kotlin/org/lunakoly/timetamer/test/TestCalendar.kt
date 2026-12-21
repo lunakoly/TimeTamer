@@ -127,12 +127,25 @@ class TestCalendar {
         bot.onPrivateChatMessage("Asia/Tokyo", author)
         bot.onPrivateChatMessage("America/New_York", user)
 
-        bot.onGroupChatMessage("at 10:15 am and at 11:30 pm", user.asForwardedFrom(author.senderId))
+        bot.onGroupChatMessage("today at 10:15 am and at 11:30 pm tomorrow", user.asForwardedFrom(author.senderId))
 
         val buttons = chat.messages.mapNotNull { it.scheduleButton }
         assertEquals(2, buttons.size)
         assertEquals(Instant.parse("2026-12-21T01:15:00Z"), buttons.first().start)
-        assertEquals(Instant.parse("2026-12-21T14:30:00Z"), buttons.last().start)
+        assertEquals(Instant.parse("2026-12-22T14:30:00Z"), buttons.last().start)
+    }
+
+    @Test
+    fun undatedTimesScheduleOnTheAuthorsLocalDay() = runBlocking {
+        connectCalendar()
+        bot.onPrivateChatMessage("Asia/Tokyo", user)
+        bot.onGroupChatMessage("at 5", user)
+
+        val button = assertNotNull(chat.messages.last().scheduleButton)
+        val parsed = assertNotNull(ScheduleButton.parse(button.callbackData))
+        google.respond(200)
+        assertEquals(ScheduleResult.SUCCESS, bot.schedule(chat.chatId, parsed))
+        assertEquals(Instant.parse("2026-12-21T08:00:00Z").toEpochMilliseconds(), google.event.start.dateTime.value)
     }
 
     @Test
@@ -149,7 +162,7 @@ class TestCalendar {
         google.respondWithAccessRole("writerWithoutPrivateAccess")
         bot.setCalendar(calendarId, user)
         bot.onPrivateChatMessage("Asia/Tokyo", user)
-        bot.onGroupChatMessage("at 11:30 pm", user)
+        bot.onGroupChatMessage("послезавтра в 11:30 вечера", user)
         val translated = assertNotNull(chat.messages.last().scheduleButton)
 
         google.respond(200)
@@ -161,8 +174,9 @@ class TestCalendar {
         val event = google.event
         assertEquals("Event", event.summary)
         assertEquals("Scheduled by Time Tamer.", event.description)
-        assertEquals(translated.start.toEpochMilliseconds(), event.start.dateTime.value)
-        assertEquals((translated.start + 1.hours).toEpochMilliseconds(), event.end.dateTime.value)
+        val start = Instant.parse("2026-12-23T14:30:00Z")
+        assertEquals(start.toEpochMilliseconds(), event.start.dateTime.value)
+        assertEquals((start + 1.hours).toEpochMilliseconds(), event.end.dateTime.value)
     }
 
     @Test

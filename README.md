@@ -14,6 +14,12 @@ As soon as the bot knows about your timezone, each time you mention time in
 a group chat message, the bot will provide a clarification for it along with
 additional translations to local timezones of the chat subscribers.
 
+Put a date immediately before or after a time, for example `tomorrow at 5`, `3 pm yesterday`,
+`on Dec 2nd at 7`, `at 5 on Friday`, `послезавтра в 7`, `в 5 10 декабря` or `в пятницу в 3`.
+The bot resolves dates in the author's time zone and shows each subscriber's local date.
+A weekday means the next occurrence, even if that's a week away. A month and day without a year
+means the first matching date on or after today. With no date, the bot only shows times.
+
 ## Google Calendar
 
 1. Share a calendar with `scheduler@time-tamer-bot.iam.gserviceaccount.com` and grant **Make changes to events**.
@@ -21,8 +27,9 @@ additional translations to local timezones of the chat subscribers.
    `/set_calendar abc123@group.calendar.google.com` in the group chat. The bot checks write access before
    saving the ID. A failed check leaves any previous calendar in place.
 3. Tap **Schedule in Google Calendar** under a time translation. The bot creates a one-hour event
-   titled `Event` with the description `Scheduled by Time Tamer.` The start uses the author's local date
-   when the translation was sent, even if you tap the button later.
+   titled `Event` with the description `Scheduled by Time Tamer.` It uses the date in the message.
+   If no date was given, scheduling uses the author's local date when the translation was sent,
+   even if you tap the button later.
 
 Any group member can set the calendar or schedule an event. Each group has its own setting.
 Calendar commands are unavailable in private chats.

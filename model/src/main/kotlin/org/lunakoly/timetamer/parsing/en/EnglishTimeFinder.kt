@@ -1,31 +1,30 @@
 package org.lunakoly.timetamer.parsing.en
 
 import kotlinx.datetime.LocalTime
+import org.lunakoly.timetamer.parsing.DateHints
 import org.lunakoly.timetamer.parsing.RegexBasedTimeFinder
-import org.lunakoly.timetamer.parsing.TimeWithMessage
 import org.lunakoly.timetamer.parsing.formatTime
 import org.lunakoly.timetamer.parsing.zone
+import java.time.DayOfWeek
+import java.time.Month
 
-fun logError(message: String) = null.also { println("Error > $message") }
+object EnglishTimeFinder : RegexBasedTimeFinder(
+    prefixPattern = "at|before|after",
+    suffixPattern = "am|pm",
+    dates = DateHints(
+        offsets = mapOf(
+            "the day before yesterday" to -2, "day before yesterday" to -2,
+            "yesterday" to -1, "today" to 0, "tomorrow" to 1,
+            "the day after tomorrow" to 2, "day after tomorrow" to 2,
+        ),
+        weekdays = DayOfWeek.entries.associateBy { it.name.lowercase() },
+        weekdayPrefix = """(?:on\s+)?""",
+        months = Month.entries.associateBy { it.name.lowercase() } +
+                Month.entries.associateBy { it.name.take(3).lowercase() } + ("sept" to Month.SEPTEMBER),
+        monthDayPattern = { month, day -> """(?:on\s+)?$month\.?\s+$day(?:st|nd|rd|th)?""" },
+    ),
+) {
+    override fun isMorning(match: MatchResult) = match.groups["suffix"]?.value.equals("am", ignoreCase = true)
 
-object EnglishTimeFinder : RegexBasedTimeFinder {
-    override val timePattern: Regex = """\b((?:at|before|after)\s*)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b"""
-        .toRegex(RegexOption.IGNORE_CASE)
-
-    override fun parseMatch(match: MatchResult): TimeWithMessage? {
-        val prefixAt = match.groupValues[1].lowercase()
-        val hour = match.groupValues[2].toIntOrNull()
-            ?: return logError("No hours in `${match.value}`, how did it even match?")
-        val minute = match.groupValues[3].toIntOrNull()
-        val suffix = match.groupValues[4].lowercase()
-
-        val correction = when {
-            prefixAt == "" && suffix == "" -> return null
-            hour <= 12 && suffix != "am" -> 12
-            else -> 0
-        }
-        val result = LocalTime(hour + correction, minute ?: 0)
-
-        return TimeWithMessage(result, "That is: " + result.formatTime(zone), match)
-    }
+    override fun message(match: MatchResult, time: LocalTime) = "That is: " + time.formatTime(zone)
 }
