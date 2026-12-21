@@ -6,7 +6,8 @@ import kotlinx.datetime.TimeZone
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.lunakoly.timetamer.api.BotApi
 import org.lunakoly.timetamer.api.BotApi.ScheduleResult
-import org.lunakoly.timetamer.api.DATE_RECOGNIZED_REACTION
+import org.lunakoly.timetamer.api.CalendarRetryButton
+import org.lunakoly.timetamer.api.ACCEPT_REACTION
 import org.lunakoly.timetamer.api.EVENT_SCHEDULED_REACTION
 import org.lunakoly.timetamer.api.ScheduleButton
 import org.lunakoly.timetamer.calendar.ACCESS_ROLE_FIELD
@@ -49,9 +50,16 @@ class TestCalendar {
         return schedule(user.copy(messageId = id), assertNotNull(ScheduleButton.parse(button.callbackData)))
     }
 
+    private suspend fun submitCalendar(id: String, sender: TestMessageContext = user) {
+        bot.setCalendar(sender)
+        val prompt = sender.chat.messages.size.toLong()
+        bot.onGroupChatMessage(id, sender.copy(messageId = 99, replyToId = prompt))
+    }
+
     private suspend fun connectCalendar() {
         google.respondWithAccessRole("writer")
-        bot.setCalendar(calendarId, user)
+        submitCalendar(calendarId)
+        assertEquals(ACCEPT_REACTION, chat.reactions.remove(99L))
     }
 
     private suspend fun startDatePrompt(zone: String = "Asia/Tokyo"): Long {
@@ -69,10 +77,107 @@ class TestCalendar {
     }
 
     @Test
-    fun missingIdShowsAnExample() = runBlocking {
-        bot.setCalendar("", user)
+    fun calendarSetupRecognizesRepliesToBothBotPromptsAfterRestart() = runBlocking {
+        bot.setCalendar(user.copy(messageId = 40))
+        val prompt = chat.messages.single()
+        assertTrue(prompt.forceReply)
+        assertEquals(40L, prompt.replyTo)
+        assertContains(prompt.text, "Google Calendar ID")
 
-        assertContains(chat.messages.last().text, "/set_calendar abc123@group.calendar.google.com")
+        google.respondWithAccessRole("writer")
+        bot.onGroupChatMessage(calendarId, user)
+        bot.onGroupChatMessage(calendarId, user.copy(replyToId = 42))
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals(1, chat.messages.size)
+
+        val restarted = BotApi(database, google.calendar, clock)
+        restarted.onGroupChatMessage("tomorrow at 5", user.copy(messageId = 41, replyToId = 1))
+        val retry = chat.messages.last()
+        assertTrue(retry.forceReply)
+        assertEquals(41L, retry.replyTo)
+        assertContains(retry.text, "valid calendar ID")
+        assertContains(retry.text, "abc123@group.calendar.google.com")
+
+        restarted.onGroupChatMessage("  $calendarId  ", user.copy(messageId = 43, replyToId = 2))
+        assertEquals(mapOf(43L to ACCEPT_REACTION), chat.reactions)
+        assertEquals(2, chat.messages.size)
+        assertContains(google.request.url, calendarId)
+
+        restarted.start(user)
+        restarted.onGroupChatMessage("other@example.org", user.copy(messageId = 44, replyToId = 3))
+        google.respond(200)
+        assertEquals(ScheduleResult.SUCCESS, restarted.tap(user, button))
+        assertContains(google.request.url, calendarId)
+    }
+
+    @Test
+    fun invalidIdsKeepPromptingAndDoNotTriggerTimeTranslations() = runBlocking {
+        bot.onPrivateChatMessage("UTC", user)
+        bot.setCalendar(user)
+        for (text in listOf("", "tomorrow at 5", "events@group", "https://example.org/$calendarId", "a@b@c.com")) {
+            val prompt = chat.messages.size
+            bot.onGroupChatMessage(text, user.copy(replyToId = prompt.toLong()))
+            assertEquals(prompt + 1, chat.messages.size)
+            assertTrue(chat.messages.last().forceReply)
+            assertContains(chat.messages.last().text, "valid calendar ID")
+        }
+        assertTrue(chat.reactions.isEmpty())
+    }
+
+    @Test
+    fun registrationFallsBackToConfirmingTheIdReply() = runBlocking {
+        chat.allowReactions = false
+        google.respondWithAccessRole("writer")
+        submitCalendar(calendarId)
+
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals(99L, chat.messages.last().replyTo)
+        assertContains(chat.messages.last().text, "Done!")
+    }
+
+    @Test
+    fun retryRechecksTheOriginalIdAndEditsTheSameMessageUntilConnected() = runBlocking {
+        val longId = "a".repeat(64) + "@group.calendar.google.com"
+        google.respond(404)
+        submitCalendar(longId)
+        val retry = user.copy(messageId = chat.messages.size.toLong())
+        assertSharingInstructions(chat.messages.last().text)
+        assertEquals(CalendarRetryButton.RETRY, chat.messages.last().button)
+        assertTrue(CalendarRetryButton.DATA.encodeToByteArray().size <= 64)
+
+        val restarted = BotApi(database, google.calendar, clock)
+        assertEquals(99L, chat.messages.last().replyTo)
+        for (code in listOf(403, 403, 500, 403)) {
+            google.respond(code)
+            assertNotNull(restarted.retryCalendar(retry, longId))
+            val label = assertNotNull(chat.messages.last().button).text
+            assertContains(label, if (code == 403) "no access" else "failed")
+            assertContains(label, "Tap to retry")
+            if (code == 403) assertSharingInstructions(chat.messages.last().text)
+            assertContains(google.request.url, longId)
+        }
+
+        google.respondWithAccessRole("writer")
+        assertEquals("Done!", restarted.retryCalendar(retry, longId))
+        assertEquals(2, chat.messages.size)
+        assertEquals("Done!", chat.messages.last().text)
+        assertNull(chat.messages.last().button)
+
+        google.respond(200)
+        assertEquals(ScheduleResult.SUCCESS, restarted.tap(user, button))
+        assertContains(google.request.url, longId)
+    }
+
+    @Test
+    fun retryRequiresAValidOriginalReply() = runBlocking {
+        google.respond(403)
+        submitCalendar(calendarId)
+        val retry = user.copy(messageId = chat.messages.size.toLong())
+
+        google.respondWithAccessRole("writer")
+        assertNull(bot.retryCalendar(retry, null))
+        assertNull(bot.retryCalendar(retry, "no longer an ID"))
+        assertEquals(ScheduleResult.UNSET, bot.tap(user, button))
     }
 
     @Test
@@ -85,10 +190,10 @@ class TestCalendar {
             chat.messages.clear()
             google.respondWithAccessRole(role)
 
-            bot.setCalendar("read@example.org", user)
+            submitCalendar("read@example.org")
 
             assertContains(google.request.url, "read@example.org")
-            assertSharingInstructions(chat.messages.single().text)
+            assertSharingInstructions(chat.messages.last().text)
         }
 
         google.respond(200)
@@ -100,7 +205,7 @@ class TestCalendar {
     fun failedAccessCheckLeavesTheChatUnconfigured() = runBlocking {
         for (code in listOf(403, 404, 500)) {
             google.respond(code)
-            bot.setCalendar(calendarId, user)
+            submitCalendar(calendarId)
 
             assertEquals(ScheduleResult.UNSET, bot.tap(user, button))
         }
@@ -113,7 +218,7 @@ class TestCalendar {
         assertEquals(ScheduleResult.UNSET, bot.tap(other, button))
 
         google.respondWithAccessRole("owner")
-        bot.setCalendar("other@example.org", other)
+        submitCalendar("other@example.org", other)
         val restarted = BotApi(database, google.calendar)
 
         restarted.unsetCalendar(user)
@@ -251,7 +356,7 @@ class TestCalendar {
         assertEquals(button.eventId, google.event.id)
         assertNull(chat.messages.last().scheduleButton)
         assertEquals(
-            mapOf(50L to DATE_RECOGNIZED_REACTION, translation to EVENT_SCHEDULED_REACTION),
+            mapOf(50L to ACCEPT_REACTION, translation to EVENT_SCHEDULED_REACTION),
             chat.reactions,
         )
     }
@@ -274,7 +379,7 @@ class TestCalendar {
         val expected = Instant.parse("2026-12-23T08:00:00Z")
         assertEquals(expected.toEpochMilliseconds(), google.event.start.dateTime.value)
         assertEquals(
-            mapOf(51L to DATE_RECOGNIZED_REACTION, translation to EVENT_SCHEDULED_REACTION),
+            mapOf(51L to ACCEPT_REACTION, translation to EVENT_SCHEDULED_REACTION),
             chat.reactions,
         )
         assertEquals(translation, chat.messages.size.toLong())
@@ -327,7 +432,7 @@ class TestCalendar {
         val instructions = bot.tap(user, help)
         assertSharingInstructions(instructions.message)
         assertTrue(instructions.message.length <= 200)
-        assertEquals(DATE_RECOGNIZED_REACTION, chat.reactions[42L])
+        assertEquals(ACCEPT_REACTION, chat.reactions[42L])
         assertNull(chat.reactions[translation])
 
         google.respond(200)
@@ -407,7 +512,7 @@ class TestCalendar {
     @Test
     fun schedulesOneHourFromTheTranslatedTime() = runBlocking {
         google.respondWithAccessRole("writerWithoutPrivateAccess")
-        bot.setCalendar(calendarId, user)
+        submitCalendar(calendarId)
         bot.onPrivateChatMessage("Asia/Tokyo", user)
         bot.onGroupChatMessage("послезавтра в 11:30 вечера", user)
         val translated = assertNotNull(chat.messages.last().scheduleButton)

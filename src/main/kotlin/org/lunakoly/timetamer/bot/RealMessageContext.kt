@@ -11,10 +11,13 @@ import dev.inmo.tgbotapi.extensions.utils.extensions.raw.from
 import dev.inmo.tgbotapi.types.ChatId
 import dev.inmo.tgbotapi.types.RawChatId
 import dev.inmo.tgbotapi.types.buttons.InlineKeyboardButtons.CallbackDataInlineKeyboardButton
+import dev.inmo.tgbotapi.types.buttons.ReplyForce
 import dev.inmo.tgbotapi.types.chat.User
 import dev.inmo.tgbotapi.types.message.ParseMode
 import dev.inmo.tgbotapi.types.message.abstracts.CommonMessage
+import dev.inmo.tgbotapi.types.message.content.TextContent
 import dev.inmo.tgbotapi.utils.RiskFeature
+import org.lunakoly.timetamer.api.BotButton
 import org.lunakoly.timetamer.api.MessageContext
 import org.lunakoly.timetamer.api.ScheduleButton
 import org.lunakoly.timetamer.quote
@@ -29,30 +32,37 @@ class RealMessageContext(
     override val authorId: Long get() = author.id.chatId.long
     override val replyToId: Long? get() = message.replyTo?.messageId?.long
 
+    private suspend fun isOwnMessage(original: CommonMessage<*>): Boolean {
+        val me = telegramBot.botInfo() ?: telegramBot.getMe()
+        @OptIn(RiskFeature::class)
+        return original.from?.id == me.id && original.chat.id == chat
+    }
+
+    override suspend fun isReplyToBotText(vararg texts: String): Boolean {
+        val original = message.replyTo as? CommonMessage<*> ?: return false
+        val text = (original.content as? TextContent)?.text ?: return false
+        return text in texts && isOwnMessage(original)
+    }
+
     override suspend fun repliedButton(): ScheduleButton? {
         val original = message.replyTo as? CommonMessage<*> ?: return null
         val button = original.replyMarkup?.keyboard?.singleOrNull()?.singleOrNull()
             as? CallbackDataInlineKeyboardButton ?: return null
         val parsed = ScheduleButton.parse(button.callbackData) ?: return null
-        val me = telegramBot.botInfo() ?: telegramBot.getMe()
-
-        return parsed.takeIf {
-            @OptIn(RiskFeature::class)
-            original.from?.id == me.id && original.chat.id == chat
-        }
+        return parsed.takeIf { isOwnMessage(original) }
     }
 
     override suspend fun reply(
         text: String,
         parseMode: ParseMode?,
         quote: String?,
-        scheduleButton: ScheduleButton?,
+        button: BotButton?,
+        forceReply: Boolean,
     ) {
         with(telegramBot) {
-            when (quote) {
-                null -> reply(message, text, parseMode = parseMode)
-                else -> quote(message, text, quote, scheduleButton)
-            }
+            if (quote != null) return@with quote(message, text, quote, button)
+            val markup = if (forceReply) ReplyForce.Selective("Calendar ID") else button?.markup()
+            reply(message, text, parseMode = parseMode, replyMarkup = markup)
         }
     }
 

@@ -1,5 +1,6 @@
 package org.lunakoly.timetamer.test.api
 
+import org.lunakoly.timetamer.api.BotButton
 import org.lunakoly.timetamer.api.ScheduleButton
 
 class TestChat(val chatId: Long, vararg members: Long) {
@@ -11,9 +12,12 @@ class TestChat(val chatId: Long, vararg members: Long) {
     data class MessageRecord(
         val text: String,
         val quote: String?,
-        val scheduleButton: ScheduleButton?,
+        val button: BotButton?,
         val replyTo: Long = 0,
-    )
+        val forceReply: Boolean = false,
+    ) {
+        val scheduleButton get() = button as? ScheduleButton
+    }
 }
 
 fun TestChat.addUser(userId: Long): TestMessageContext =

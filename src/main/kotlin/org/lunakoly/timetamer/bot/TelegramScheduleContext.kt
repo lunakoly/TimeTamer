@@ -3,6 +3,7 @@ package org.lunakoly.timetamer.bot
 import dev.inmo.tgbotapi.bot.exceptions.MessageIsNotModifiedException
 import dev.inmo.tgbotapi.bot.exceptions.RequestException
 import dev.inmo.tgbotapi.extensions.api.edit.reply_markup.editMessageReplyMarkup
+import dev.inmo.tgbotapi.extensions.api.edit.text.editMessageText
 import dev.inmo.tgbotapi.extensions.api.send.setMessageReaction
 import dev.inmo.tgbotapi.extensions.behaviour_builder.BehaviourContext
 import dev.inmo.tgbotapi.requests.send.SendTextMessage
@@ -11,10 +12,11 @@ import dev.inmo.tgbotapi.types.ReplyParameters
 import dev.inmo.tgbotapi.types.buttons.InlineKeyboardButtons.CallbackDataInlineKeyboardButton
 import dev.inmo.tgbotapi.types.buttons.InlineKeyboardMarkup
 import dev.inmo.tgbotapi.types.message.abstracts.AccessibleMessage
-import org.lunakoly.timetamer.api.ScheduleButton
+import org.lunakoly.timetamer.api.BotButton
 import org.lunakoly.timetamer.api.ScheduleContext
+import java.io.IOException
 
-fun ScheduleButton.markup() = InlineKeyboardMarkup(
+fun BotButton.markup() = InlineKeyboardMarkup(
     listOf(listOf(CallbackDataInlineKeyboardButton(text, callbackData)))
 )
 
@@ -26,9 +28,17 @@ open class TelegramScheduleContext(
     override val chatId = chat.chatId.long
     override val messageId = message.messageId.long
 
-    override suspend fun editButton(messageId: Long, button: ScheduleButton?) {
+    override suspend fun editButton(messageId: Long, button: BotButton?) = edit {
+        telegramBot.editMessageReplyMarkup(chat, MessageId(messageId), replyMarkup = button?.markup())
+    }
+
+    override suspend fun editText(text: String, button: BotButton?) = edit {
+        telegramBot.editMessageText(chat, MessageId(messageId), text, replyMarkup = button?.markup())
+    }
+
+    private inline fun edit(action: () -> Unit) {
         try {
-            telegramBot.editMessageReplyMarkup(chat, MessageId(messageId), replyMarkup = button?.markup())
+            action()
         } catch (_: MessageIsNotModifiedException) {
             // Telegram already shows the requested state.
         }
@@ -37,7 +47,7 @@ open class TelegramScheduleContext(
     override suspend fun tryReact(messageId: Long, emoji: String): Boolean = try {
         telegramBot.setMessageReaction(chat, MessageId(messageId), emoji)
         true
-    } catch (_: RequestException) {
+    } catch (_: IOException) {
         false
     }
 

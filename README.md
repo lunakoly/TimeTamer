@@ -23,9 +23,11 @@ means the first matching date on or after today. With no date, the bot only show
 ## Google Calendar
 
 1. Share a calendar with `scheduler@time-tamer-bot.iam.gserviceaccount.com` and grant **Make changes to events**.
-2. Copy the calendar ID from **Settings → Integrate calendar** and send
-   `/set_calendar abc123@group.calendar.google.com` in the group chat. The bot checks write access before
-   saving the ID. A failed check leaves any previous calendar in place.
+2. Send `/set_calendar` in the group chat. Copy the calendar ID from **Settings → Integrate calendar**
+   and paste it in reply to the bot's prompt. The bot confirms with 🤝 or a message.
+   If the bot can't add events, check the sharing settings and tap **Retry**. The bot reads the ID
+   from your reply each time, so leave that message in the chat until setup succeeds.
+   A failed check leaves any previous calendar in place. To try a different ID, send `/set_calendar` again.
 3. Tap **Schedule in Google Calendar** under a translation. If the original message included a date,
    the bot schedules the event immediately for that date.
 4. If the message only included a time, the bot suggests **Tomorrow?** when that time has already

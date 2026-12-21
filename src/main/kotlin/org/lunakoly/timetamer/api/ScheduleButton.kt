@@ -10,10 +10,9 @@ import java.util.Base64
 import java.util.UUID
 import kotlin.time.Instant
 
-sealed interface ScheduleButton {
+sealed interface ScheduleButton : BotButton {
     val eventId: String
-    val text: String get() = "Schedule in Google Calendar"
-    val callbackData: String
+    override val text: String get() = "Schedule in Google Calendar"
 
     data class Dated(val start: Instant, override val eventId: String = newId()) : ScheduleButton {
         override val callbackData get() = "schedule:${start.epochSeconds}:$eventId"

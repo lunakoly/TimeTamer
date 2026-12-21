@@ -38,8 +38,13 @@ import kotlin.time.Clock
 
 private val translationDateFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
-internal const val DATE_RECOGNIZED_REACTION = "🤝"
+internal const val ACCEPT_REACTION = "🤝"
 internal const val EVENT_SCHEDULED_REACTION = "✍"
+
+private val calendarIdPattern = Regex("""[^@\s/:<>]+@(?:[\w-]+\.)+[\w-]+""")
+private const val CALENDAR_PROMPT =
+    "Paste your Google Calendar ID here. You can find it under Settings → Integrate calendar."
+private const val INVALID_CALENDAR_PROMPT = "Please paste a valid calendar ID, like abc123@group.calendar.google.com."
 
 private const val CALENDAR_ACCESS_HELP =
     "I can't add events yet! In Google Calendar, share the calendar with $SCHEDULER_EMAIL " +
@@ -50,9 +55,9 @@ class BotApi(
     private val calendar: GoogleCalendar,
     private val clock: Clock = Clock.System,
 ) {
-    // A reply and a confirmation tap may arrive together for the same translation.
-    private val dateLocks = Array(64) { Mutex() }
-    private fun dateLock(chatId: Long) = dateLocks[Math.floorMod(chatId.hashCode(), dateLocks.size)]
+    // Serialize calendar changes, replies and button taps for the same chat.
+    private val calendarLocks = Array(64) { Mutex() }
+    private fun calendarLock(chatId: Long) = calendarLocks[Math.floorMod(chatId.hashCode(), calendarLocks.size)]
 
     init {
         transaction(database) {
@@ -173,33 +178,59 @@ class BotApi(
         context.reply(response)
     }
 
-    suspend fun setCalendar(calendarId: String, context: MessageContext) {
-        if (!calendarId.matches(Regex("""[^@\s]+@[^@\s]+"""))) {
-            context.reply("Send me the calendar ID like this: /set_calendar abc123@group.calendar.google.com")
-            return
+    suspend fun setCalendar(context: MessageContext) {
+        context.reply(CALENDAR_PROMPT, forceReply = true)
+    }
+
+    private suspend fun handleCalendarReply(text: String, context: MessageContext): Boolean {
+        if (!context.isReplyToBotText(CALENDAR_PROMPT, INVALID_CALENDAR_PROMPT)) return false
+
+        val id = text.trim()
+        if (!calendarIdPattern.matches(id)) {
+            context.reply(INVALID_CALENDAR_PROMPT, forceReply = true)
+            return true
         }
-        val writable = try {
-            calendar.canWrite(calendarId)
+
+        val result = registerCalendar(context.chatId, id)
+        if (result == Registration.SUCCESS) {
+            context.reactOrReply(context.messageId, ACCEPT_REACTION, "Done! Send /unset_calendar to disconnect.")
+        } else {
+            context.reply(result.message, button = CalendarRetryButton.RETRY)
+        }
+        return true
+    }
+
+    suspend fun retryCalendar(context: ScheduleContext, originalText: String?): String? {
+        val id = originalText?.trim()?.takeIf(calendarIdPattern::matches) ?: return null
+        val result = registerCalendar(context.chatId, id)
+        context.editText(result.message, result.button)
+        return result.button?.text ?: result.message
+    }
+
+    private enum class Registration(val message: String, val button: CalendarRetryButton? = null) {
+        SUCCESS("Done!"),
+        NO_ACCESS("$CALENDAR_ACCESS_HELP Then tap Retry.", CalendarRetryButton.NO_ACCESS),
+        FAILED("I couldn't check the calendar just now. Tap Retry in a bit.", CalendarRetryButton.FAILED),
+    }
+
+    private suspend fun registerCalendar(chat: Long, id: String): Registration = calendarLock(chat).withLock {
+        try {
+            if (!calendar.canWrite(id)) return Registration.NO_ACCESS
         } catch (_: IOException) {
-            context.reply("I couldn't check the calendar just now. Try again in a bit :)")
-            return
-        }
-        if (!writable) {
-            context.reply("$CALENDAR_ACCESS_HELP\nThen double-check the ID and send /set_calendar again :)")
-            return
+            return Registration.FAILED
         }
         transaction(database) {
             ChatCalendarTable.upsert(ChatCalendarTable.chatId) {
-                it[ChatCalendarTable.chatId] = context.chatId
-                it[ChatCalendarTable.calendarId] = calendarId
+                it[chatId] = chat
+                it[calendarId] = id
             }
         }
-        context.reply("Got it! Send /unset_calendar to disconnect.")
+        return Registration.SUCCESS
     }
 
-    suspend fun unsetCalendar(context: MessageContext) {
+    suspend fun unsetCalendar(context: MessageContext) = calendarLock(context.chatId).withLock {
         transaction(database) {
-            ChatCalendarTable.deleteWhere { ChatCalendarTable.chatId eq context.chatId }
+            ChatCalendarTable.deleteWhere { chatId eq context.chatId }
         }
         context.reply("Done! I won't add any more events to that calendar from this chat.")
     }
@@ -208,7 +239,7 @@ class BotApi(
         SUCCESS("Done! I added a one-hour event to your calendar :)", false),
         ASK_DATE("Tap again to confirm, or reply to my translation with another date :)", false),
         REPLY_DATE("Reply to my translation with just one date, like “tomorrow” or “Dec 25” :)"),
-        UNSET("First, send me /set_calendar followed by the calendar ID. Then send me the time again :)"),
+        UNSET("Send /set_calendar and reply to my prompt with the calendar ID. Then send me the time again :)"),
         NO_ACCESS("$CALENDAR_ACCESS_HELP Then tap here again :)"),
         RESTORE_ACCESS("$CALENDAR_ACCESS_HELP Then reply with the date again :)"),
         FAILED("I couldn't add the event just now. Try again in a bit :)"),
@@ -221,7 +252,7 @@ class BotApi(
     }
 
     suspend fun schedule(context: ScheduleContext, button: ScheduleButton): ScheduleResult =
-        dateLock(context.chatId).withLock {
+        calendarLock(context.chatId).withLock {
             val calendarId = calendarIdForChat(context.chatId)
             if (calendarId == null) {
                 context.editButton(context.messageId, null)
@@ -255,7 +286,7 @@ class BotApi(
 
     private suspend fun handleDateReply(text: String, context: MessageContext): Boolean {
         val replyTo = context.replyToId ?: return false
-        return dateLock(context.chatId).withLock {
+        return calendarLock(context.chatId).withLock {
             val button = when (val original = context.repliedButton()) {
                 null, is ScheduleButton.Dated -> return@withLock false
                 is ScheduleButton.Undated -> original
@@ -278,7 +309,7 @@ class BotApi(
             }
 
             val date = dates.single()
-            context.reactOrReply(context.messageId, DATE_RECOGNIZED_REACTION, "Got it! I'll use $date :)")
+            context.reactOrReply(context.messageId, ACCEPT_REACTION, "Got it! I'll use $date :)")
             val result = addEvent(context, replyTo, calendarId, button.on(date))
             if (result.isError) {
                 val prompt = if (result == ScheduleResult.NO_ACCESS) DateMode.NO_ACCESS else DateMode.RETRY
@@ -314,7 +345,7 @@ class BotApi(
     }
 
     suspend fun onGroupChatMessage(text: String, context: MessageContext) {
-        if (handleDateReply(text, context)) return
+        if (handleCalendarReply(text, context) || text.isBlank() || handleDateReply(text, context)) return
 
         val senderTimeZone = transaction(database) {
             UserTable
@@ -360,7 +391,7 @@ class BotApi(
                 found.date == null -> ScheduleButton.Undated(found.time, senderTimeZone)
                 else -> ScheduleButton.Dated(start)
             }
-            context.reply(rendered, quote = found.match.value, scheduleButton = button)
+            context.reply(rendered, quote = found.match.value, button = button)
         }
     }
 }
