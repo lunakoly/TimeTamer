@@ -15,6 +15,11 @@ class DateHints(
     private val weekdayPrefix: String,
     private val monthDayPattern: (month: String, day: String) -> String,
 ) {
+    private val standalone = Regex("""(?U)\b${pattern("before")}(?!\w)""", RegexOption.IGNORE_CASE)
+
+    fun findDates(input: String, today: LocalDate): List<LocalDate> =
+        standalone.findAll(input).mapNotNull { resolve(it, today) }.toList()
+
     // The JVM requires unique group names for the two positions in the same regex.
     fun pattern(position: String): String {
         val relative = """(?<${position}Relative>${offsets.keys.joinToString("|")})""".replace(" ", """\s+""")

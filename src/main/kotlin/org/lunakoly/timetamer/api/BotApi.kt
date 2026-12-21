@@ -1,7 +1,12 @@
 package org.lunakoly.timetamer.api
 
 import dev.inmo.tgbotapi.types.message.MarkdownParseMode
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.plus
+import kotlinx.datetime.todayIn
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toLocalDateTime
@@ -15,6 +20,7 @@ import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.upsert
+import org.lunakoly.timetamer.api.ScheduleButton.DateMode
 import org.lunakoly.timetamer.calendar.GoogleCalendar
 import org.lunakoly.timetamer.calendar.SCHEDULER_EMAIL
 import org.lunakoly.timetamer.db.ChatCalendarTable
@@ -32,6 +38,9 @@ import kotlin.time.Clock
 
 private val translationDateFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 
+internal const val DATE_RECOGNIZED_REACTION = "🤝"
+internal const val EVENT_SCHEDULED_REACTION = "✍"
+
 private const val CALENDAR_ACCESS_HELP =
     "I can't add events yet! In Google Calendar, share the calendar with $SCHEDULER_EMAIL " +
             "and choose “Make changes to events”."
@@ -41,6 +50,10 @@ class BotApi(
     private val calendar: GoogleCalendar,
     private val clock: Clock = Clock.System,
 ) {
+    // A reply and a confirmation tap may arrive together for the same translation.
+    private val dateLocks = Array(64) { Mutex() }
+    private fun dateLock(chatId: Long) = dateLocks[Math.floorMod(chatId.hashCode(), dateLocks.size)]
+
     init {
         transaction(database) {
             SchemaUtils.create(UserTable)
@@ -191,10 +204,13 @@ class BotApi(
         context.reply("Done! I won't add any more events to that calendar from this chat.")
     }
 
-    enum class ScheduleResult(val message: String) {
-        SUCCESS("Done! I added a one-hour event to your calendar :)"),
-        UNSET("First, send me /set_calendar followed by the calendar ID, then tap here again :)"),
+    enum class ScheduleResult(val message: String, val isError: Boolean = true) {
+        SUCCESS("Done! I added a one-hour event to your calendar :)", false),
+        ASK_DATE("Tap again to confirm, or reply to my translation with another date :)", false),
+        REPLY_DATE("Reply to my translation with just one date, like “tomorrow” or “Dec 25” :)"),
+        UNSET("First, send me /set_calendar followed by the calendar ID. Then send me the time again :)"),
         NO_ACCESS("$CALENDAR_ACCESS_HELP Then tap here again :)"),
+        RESTORE_ACCESS("$CALENDAR_ACCESS_HELP Then reply with the date again :)"),
         FAILED("I couldn't add the event just now. Try again in a bit :)"),
     }
 
@@ -204,8 +220,89 @@ class BotApi(
             .singleOrNull()?.get(ChatCalendarTable.calendarId)
     }
 
-    suspend fun schedule(chatId: Long, button: ScheduleButton): ScheduleResult {
-        val calendarId = calendarIdForChat(chatId) ?: return ScheduleResult.UNSET
+    suspend fun schedule(context: ScheduleContext, button: ScheduleButton): ScheduleResult =
+        dateLock(context.chatId).withLock {
+            val calendarId = calendarIdForChat(context.chatId)
+            if (calendarId == null) {
+                context.editButton(context.messageId, null)
+                return@withLock ScheduleResult.UNSET
+            }
+            when (button) {
+                is ScheduleButton.Dated -> addEvent(context, context.messageId, calendarId, button)
+                is ScheduleButton.Undated -> scheduleUndated(context, calendarId, button)
+            }
+        }
+
+    private suspend fun scheduleUndated(
+        context: ScheduleContext,
+        calendarId: String,
+        button: ScheduleButton.Undated,
+    ): ScheduleResult {
+        val now = clock.now().toLocalDateTime(button.zone)
+        val date = when (button.mode) {
+            DateMode.ASK -> {
+                val suggestion = if (button.time < now.time) DateMode.TOMORROW else DateMode.TODAY
+                context.editButton(context.messageId, button.copy(mode = suggestion))
+                return ScheduleResult.ASK_DATE
+            }
+            DateMode.TODAY -> now.date
+            DateMode.TOMORROW -> now.date.plus(1, DateTimeUnit.DAY)
+            DateMode.MISSING, DateMode.MULTIPLE, DateMode.RETRY -> return ScheduleResult.REPLY_DATE
+            DateMode.NO_ACCESS -> return ScheduleResult.RESTORE_ACCESS
+        }
+        return addEvent(context, context.messageId, calendarId, button.on(date))
+    }
+
+    private suspend fun handleDateReply(text: String, context: MessageContext): Boolean {
+        val replyTo = context.replyToId ?: return false
+        return dateLock(context.chatId).withLock {
+            val button = when (val original = context.repliedButton()) {
+                null, is ScheduleButton.Dated -> return@withLock false
+                is ScheduleButton.Undated -> original
+            }
+            if (button.mode == DateMode.ASK) return@withLock false
+
+            val calendarId = calendarIdForChat(context.chatId)
+            if (calendarId == null) {
+                context.editButton(replyTo, null)
+                context.reply(ScheduleResult.UNSET.message)
+                return@withLock true
+            }
+
+            val today = clock.todayIn(button.zone)
+            val dates = CompositeTimerFinder.WITH_ALL_LANGUAGES.findDates(text, today)
+            if (dates.size != 1) {
+                val prompt = if (dates.isEmpty()) DateMode.MISSING else DateMode.MULTIPLE
+                context.editButton(replyTo, button.copy(mode = prompt))
+                return@withLock true
+            }
+
+            val date = dates.single()
+            context.reactOrReply(context.messageId, DATE_RECOGNIZED_REACTION, "Got it! I'll use $date :)")
+            val result = addEvent(context, replyTo, calendarId, button.on(date))
+            if (result.isError) {
+                val prompt = if (result == ScheduleResult.NO_ACCESS) DateMode.NO_ACCESS else DateMode.RETRY
+                context.editButton(replyTo, button.copy(mode = prompt))
+            }
+            true
+        }
+    }
+
+    private suspend fun addEvent(
+        context: ScheduleContext,
+        messageId: Long,
+        calendarId: String,
+        button: ScheduleButton.Dated,
+    ): ScheduleResult {
+        val result = insertEvent(calendarId, button)
+        if (result == ScheduleResult.SUCCESS) {
+            context.editButton(messageId, null)
+            context.reactOrReply(messageId, EVENT_SCHEDULED_REACTION, result.message)
+        }
+        return result
+    }
+
+    private suspend fun insertEvent(calendarId: String, button: ScheduleButton.Dated): ScheduleResult {
         return try {
             when (calendar.trySchedule(calendarId, button.eventId, button.start)) {
                 true -> ScheduleResult.SUCCESS
@@ -217,6 +314,8 @@ class BotApi(
     }
 
     suspend fun onGroupChatMessage(text: String, context: MessageContext) {
+        if (handleDateReply(text, context)) return
+
         val senderTimeZone = transaction(database) {
             UserTable
                 .select(UserTable.timezone)
@@ -227,7 +326,7 @@ class BotApi(
             ?.toKotlinTimeZone()
             ?: return
 
-        val today = clock.now().toLocalDateTime(senderTimeZone).date
+        val today = clock.todayIn(senderTimeZone)
         val times = CompositeTimerFinder.WITH_ALL_LANGUAGES.findTime(text, today)
         if (times.isEmpty()) return
 
@@ -256,7 +355,11 @@ class BotApi(
                 val time = "${it.id}: ${local.time.formatTime(it)}"
                 if (found.date == null) time else "$time (${local.date.toJavaLocalDate().format(translationDateFormat)})"
             }
-            val button = if (hasCalendar) ScheduleButton(start) else null
+            val button = when {
+                !hasCalendar -> null
+                found.date == null -> ScheduleButton.Undated(found.time, senderTimeZone)
+                else -> ScheduleButton.Dated(start)
+            }
             context.reply(rendered, quote = found.match.value, scheduleButton = button)
         }
     }

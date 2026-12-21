@@ -26,10 +26,20 @@ means the first matching date on or after today. With no date, the bot only show
 2. Copy the calendar ID from **Settings → Integrate calendar** and send
    `/set_calendar abc123@group.calendar.google.com` in the group chat. The bot checks write access before
    saving the ID. A failed check leaves any previous calendar in place.
-3. Tap **Schedule in Google Calendar** under a time translation. The bot creates a one-hour event
-   titled `Event` with the description `Scheduled by Time Tamer.` It uses the date in the message.
-   If no date was given, scheduling uses the author's local date when the translation was sent,
-   even if you tap the button later.
+3. Tap **Schedule in Google Calendar** under a translation. If the original message included a date,
+   the bot schedules the event immediately for that date.
+4. If the message only included a time, the bot suggests **Tomorrow?** when that time has already
+   passed in the author's time zone and **Today?** otherwise. Tap again to confirm, or reply to the
+   translation with a single date such as `tomorrow`, `on Friday`, `10 декабря` or `2027-01-03`.
+   The original local time stays the same.
+
+If the bot finds no date or several dates, the button asks for a single date. Reply to the same
+translation, even after a bot restart. Tap the prompt for examples.
+
+The bot reacts with 🤝 to a recognized date reply. Once Google Calendar confirms the one-hour
+event, the bot removes the button and reacts to its translation with ✍. If Telegram rejects
+either reaction, the bot replies to that message with a text confirmation.
+The event title is `Event` and the description is `Scheduled by Time Tamer.`
 
 Any group member can set the calendar or schedule an event. Each group has its own setting.
 Calendar commands are unavailable in private chats.

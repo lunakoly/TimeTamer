@@ -1,15 +1,16 @@
 package org.lunakoly.timetamer.bot
 
-import dev.inmo.tgbotapi.bot.TelegramBot
+import dev.inmo.tgbotapi.extensions.api.bot.getMe
 import dev.inmo.tgbotapi.extensions.api.chat.members.getChatMember
 import dev.inmo.tgbotapi.extensions.api.send.reply
 import dev.inmo.tgbotapi.extensions.behaviour_builder.BehaviourContext
+import dev.inmo.tgbotapi.extensions.behaviour_builder.utils.botInfo
 import dev.inmo.tgbotapi.extensions.utils.extensions.isLeftOrKicked
 import dev.inmo.tgbotapi.extensions.utils.extensions.raw.forward_from
 import dev.inmo.tgbotapi.extensions.utils.extensions.raw.from
 import dev.inmo.tgbotapi.types.ChatId
-import dev.inmo.tgbotapi.types.IdChatIdentifier
 import dev.inmo.tgbotapi.types.RawChatId
+import dev.inmo.tgbotapi.types.buttons.InlineKeyboardButtons.CallbackDataInlineKeyboardButton
 import dev.inmo.tgbotapi.types.chat.User
 import dev.inmo.tgbotapi.types.message.ParseMode
 import dev.inmo.tgbotapi.types.message.abstracts.CommonMessage
@@ -22,13 +23,24 @@ class RealMessageContext(
     val message: CommonMessage<*>,
     val sender: User,
     val author: User,
-    val telegramBot: TelegramBot,
-) : MessageContext() {
-    val chat: IdChatIdentifier get() = message.chat.id
-
+    telegramBot: BehaviourContext,
+) : TelegramScheduleContext(telegramBot, message), MessageContext {
     override val senderId: Long get() = sender.id.chatId.long
     override val authorId: Long get() = author.id.chatId.long
-    override val chatId: Long get() = chat.chatId.long
+    override val replyToId: Long? get() = message.replyTo?.messageId?.long
+
+    override suspend fun repliedButton(): ScheduleButton? {
+        val original = message.replyTo as? CommonMessage<*> ?: return null
+        val button = original.replyMarkup?.keyboard?.singleOrNull()?.singleOrNull()
+            as? CallbackDataInlineKeyboardButton ?: return null
+        val parsed = ScheduleButton.parse(button.callbackData) ?: return null
+        val me = telegramBot.botInfo() ?: telegramBot.getMe()
+
+        return parsed.takeIf {
+            @OptIn(RiskFeature::class)
+            original.from?.id == me.id && original.chat.id == chat
+        }
+    }
 
     override suspend fun reply(
         text: String,

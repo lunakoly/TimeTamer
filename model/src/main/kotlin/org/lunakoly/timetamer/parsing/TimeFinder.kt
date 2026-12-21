@@ -14,6 +14,7 @@ data class TimeWithMessage(
 
 interface TimeFinder {
     fun findTime(input: String, today: LocalDate = Clock.System.todayIn(zone)): List<TimeWithMessage>
+    fun findDates(input: String, today: LocalDate = Clock.System.todayIn(zone)): List<LocalDate>
 }
 
 abstract class RegexBasedTimeFinder(
@@ -32,6 +33,8 @@ abstract class RegexBasedTimeFinder(
 
     protected abstract fun isMorning(match: MatchResult): Boolean
     protected abstract fun message(match: MatchResult, time: LocalTime): String
+
+    override fun findDates(input: String, today: LocalDate) = dates.findDates(input, today)
 
     private fun parseTime(match: MatchResult, hasDate: Boolean): LocalTime? {
         val groups = match.groups
@@ -58,6 +61,13 @@ abstract class RegexBasedTimeFinder(
 }
 
 class CompositeTimerFinder(val timeFinders: List<TimeFinder>) : TimeFinder {
+    private val isoDate = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
+
+    override fun findDates(input: String, today: LocalDate): List<LocalDate> {
+        val isoDates = isoDate.findAll(input).mapNotNull { LocalDate.Formats.ISO.parseOrNull(it.value) }
+        return (timeFinders.flatMap { it.findDates(input, today) } + isoDates).distinct()
+    }
+
     override fun findTime(input: String, today: LocalDate): List<TimeWithMessage> =
         timeFinders.flatMap { it.findTime(input, today) }
             .distinctBy { it.date to it.time }

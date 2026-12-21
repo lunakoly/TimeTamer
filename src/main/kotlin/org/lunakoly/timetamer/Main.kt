@@ -2,7 +2,6 @@ package org.lunakoly.timetamer
 
 import dev.inmo.tgbotapi.bot.TelegramBot
 import dev.inmo.tgbotapi.extensions.api.answers.answerCallbackQuery
-import dev.inmo.tgbotapi.extensions.api.edit.reply_markup.editMessageReplyMarkup
 import dev.inmo.tgbotapi.extensions.api.telegramBot
 import dev.inmo.tgbotapi.extensions.behaviour_builder.BehaviourContext
 import dev.inmo.tgbotapi.extensions.behaviour_builder.buildBehaviourWithLongPolling
@@ -13,7 +12,6 @@ import dev.inmo.tgbotapi.extensions.utils.extensions.raw.text
 import dev.inmo.tgbotapi.requests.send.SendTextMessage
 import dev.inmo.tgbotapi.types.ReplyParameters
 import dev.inmo.tgbotapi.types.buttons.InlineKeyboardButtons.CallbackDataInlineKeyboardButton
-import dev.inmo.tgbotapi.types.buttons.InlineKeyboardMarkup
 import dev.inmo.tgbotapi.types.chat.PrivateChat
 import dev.inmo.tgbotapi.types.message.MarkdownParseMode
 import dev.inmo.tgbotapi.types.message.abstracts.AccessibleMessage
@@ -22,21 +20,19 @@ import dev.inmo.tgbotapi.utils.RiskFeature
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.lunakoly.timetamer.api.BotApi
 import org.lunakoly.timetamer.api.ScheduleButton
+import org.lunakoly.timetamer.bot.TelegramScheduleContext
 import org.lunakoly.timetamer.bot.createContextFor
+import org.lunakoly.timetamer.bot.markup
 import org.lunakoly.timetamer.calendar.GoogleCalendar
 import org.lunakoly.timetamer.env.parseEnvironment
 import org.lunakoly.timetamer.util.isCommand
-
-private fun CallbackDataInlineKeyboardButton.asMarkup() = InlineKeyboardMarkup(listOf(listOf(this)))
 
 context(bot: TelegramBot)
 suspend fun quote(message: AccessibleMessage, text: String, quote: String, button: ScheduleButton?) {
     val request = SendTextMessage(
         chatId = message.chat.id,
         text = text,
-        replyMarkup = button?.let {
-            CallbackDataInlineKeyboardButton("Schedule in Google Calendar", it.callbackData).asMarkup()
-        },
+        replyMarkup = button?.markup(),
         replyParameters = ReplyParameters(
             chatIdentifier = message.chat.id,
             messageId = message.messageId,
@@ -99,7 +95,7 @@ fun BehaviourContext.configureCalendar(botApi: BotApi) {
     }
 
     onMessageDataCallbackQuery(
-        initialFilter = { it.message.chat !is PrivateChat && it.data.startsWith("schedule:") },
+        initialFilter = { it.message.chat !is PrivateChat && (it.data.startsWith("schedule:") || it.data.startsWith("s:")) },
     ) { query ->
         // Clients can send arbitrary callback data. Only accept the button on this message.
         val keyboard = (query.message as? PossiblyMarkedUp)?.replyMarkup?.keyboard
@@ -112,10 +108,8 @@ fun BehaviourContext.configureCalendar(botApi: BotApi) {
             return@onMessageDataCallbackQuery
         }
 
-        val result = botApi.schedule(query.message.chat.id.chatId.long, button)
-        val scheduled = result == BotApi.ScheduleResult.SUCCESS
-        answerCallbackQuery(query, result.message, showAlert = !scheduled)
-        if (scheduled) editMessageReplyMarkup(query.message)
+        val result = botApi.schedule(TelegramScheduleContext(this, query.message), button)
+        answerCallbackQuery(query, result.message, showAlert = result.isError)
     }
 }
 

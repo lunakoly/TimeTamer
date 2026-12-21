@@ -1,14 +1,19 @@
 package org.lunakoly.timetamer.test
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.lunakoly.timetamer.api.BotApi
 import org.lunakoly.timetamer.api.BotApi.ScheduleResult
+import org.lunakoly.timetamer.api.DATE_RECOGNIZED_REACTION
+import org.lunakoly.timetamer.api.EVENT_SCHEDULED_REACTION
 import org.lunakoly.timetamer.api.ScheduleButton
 import org.lunakoly.timetamer.calendar.ACCESS_ROLE_FIELD
 import org.lunakoly.timetamer.calendar.SCHEDULER_EMAIL
 import org.lunakoly.timetamer.test.api.TestCalendarClient
 import org.lunakoly.timetamer.test.api.TestChat
+import org.lunakoly.timetamer.test.api.TestMessageContext
 import org.lunakoly.timetamer.test.api.addUser
 import org.lunakoly.timetamer.test.api.asForwardedFrom
 import kotlin.io.path.createTempFile
@@ -33,12 +38,29 @@ class TestCalendar {
 
     private val chat = TestChat(-100L)
     private val user = chat.addUser(1L)
-    private val button = ScheduleButton(clock.now())
+    private val button = ScheduleButton.Dated(clock.now())
     private val calendarId = "events@group.calendar.google.com"
+
+    private suspend fun BotApi.tap(user: TestMessageContext, button: ScheduleButton): ScheduleResult {
+        if (user.chat.messages.lastOrNull()?.scheduleButton != button) {
+            user.chat.messages += TestChat.MessageRecord("Translation", null, button)
+        }
+        val id = user.chat.messages.size.toLong()
+        return schedule(user.copy(messageId = id), assertNotNull(ScheduleButton.parse(button.callbackData)))
+    }
 
     private suspend fun connectCalendar() {
         google.respondWithAccessRole("writer")
         bot.setCalendar(calendarId, user)
+    }
+
+    private suspend fun startDatePrompt(zone: String = "Asia/Tokyo"): Long {
+        connectCalendar()
+        bot.onPrivateChatMessage(zone, user)
+        bot.onGroupChatMessage("at 5", user)
+        val button = assertNotNull(chat.messages.last().scheduleButton)
+        assertEquals(ScheduleResult.ASK_DATE, bot.tap(user, button))
+        return chat.messages.size.toLong()
     }
 
     private fun assertSharingInstructions(message: String) {
@@ -70,7 +92,7 @@ class TestCalendar {
         }
 
         google.respond(200)
-        assertEquals(ScheduleResult.SUCCESS, bot.schedule(chat.chatId, button))
+        assertEquals(ScheduleResult.SUCCESS, bot.tap(user, button))
         assertContains(google.request.url, calendarId)
     }
 
@@ -80,7 +102,7 @@ class TestCalendar {
             google.respond(code)
             bot.setCalendar(calendarId, user)
 
-            assertEquals(ScheduleResult.UNSET, bot.schedule(chat.chatId, button))
+            assertEquals(ScheduleResult.UNSET, bot.tap(user, button))
         }
     }
 
@@ -88,17 +110,17 @@ class TestCalendar {
     fun eachChatKeepsItsOwnCalendarAfterRestart() = runBlocking {
         connectCalendar()
         val other = TestChat(-200L).addUser(user.senderId)
-        assertEquals(ScheduleResult.UNSET, bot.schedule(other.chatId, button))
+        assertEquals(ScheduleResult.UNSET, bot.tap(other, button))
 
         google.respondWithAccessRole("owner")
         bot.setCalendar("other@example.org", other)
         val restarted = BotApi(database, google.calendar)
 
         restarted.unsetCalendar(user)
-        assertEquals(ScheduleResult.UNSET, restarted.schedule(chat.chatId, button))
+        assertEquals(ScheduleResult.UNSET, restarted.tap(user, button))
 
         google.respond(200)
-        assertEquals(ScheduleResult.SUCCESS, restarted.schedule(other.chatId, button))
+        assertEquals(ScheduleResult.SUCCESS, restarted.tap(other, button))
         assertContains(google.request.url, "other@example.org")
     }
 
@@ -129,31 +151,256 @@ class TestCalendar {
 
         bot.onGroupChatMessage("today at 10:15 am and at 11:30 pm tomorrow", user.asForwardedFrom(author.senderId))
 
-        val buttons = chat.messages.mapNotNull { it.scheduleButton }
+        val buttons = chat.messages.mapNotNull { it.scheduleButton as? ScheduleButton.Dated }
         assertEquals(2, buttons.size)
         assertEquals(Instant.parse("2026-12-21T01:15:00Z"), buttons.first().start)
         assertEquals(Instant.parse("2026-12-22T14:30:00Z"), buttons.last().start)
     }
 
     @Test
-    fun undatedTimesScheduleOnTheAuthorsLocalDay() = runBlocking {
+    fun undatedTimesRequireASecondTapForToday() = runBlocking {
         connectCalendar()
         bot.onPrivateChatMessage("Asia/Tokyo", user)
         bot.onGroupChatMessage("at 5", user)
 
         val button = assertNotNull(chat.messages.last().scheduleButton)
-        val parsed = assertNotNull(ScheduleButton.parse(button.callbackData))
+        assertEquals(ScheduleResult.ASK_DATE, bot.tap(user, button))
+        assertEquals("GET", google.method)
+        val confirm = assertNotNull(chat.messages.last().scheduleButton)
+        assertEquals("Today?", confirm.text)
+        assertEquals(button.eventId, confirm.eventId)
+
         google.respond(200)
-        assertEquals(ScheduleResult.SUCCESS, bot.schedule(chat.chatId, parsed))
+        assertEquals(ScheduleResult.SUCCESS, bot.tap(user, confirm))
+        assertNull(chat.messages.last().scheduleButton)
+        assertEquals(EVENT_SCHEDULED_REACTION, chat.reactions[chat.messages.size.toLong()])
         assertEquals(Instant.parse("2026-12-21T08:00:00Z").toEpochMilliseconds(), google.event.start.dateTime.value)
     }
 
     @Test
-    fun callbackFitsTelegramAndPreservesTheEventId() {
-        val data = button.callbackData
+    fun pastTimeSuggestsTomorrowInTheAuthorsTimeZone() = runBlocking {
+        connectCalendar()
+        bot.onPrivateChatMessage("Asia/Tokyo", user)
+        bot.onGroupChatMessage("at 8 am", user)
 
-        assertTrue(data.length <= 64)
-        assertEquals(button, ScheduleButton.parse(data))
+        bot.tap(user, assertNotNull(chat.messages.last().scheduleButton))
+        val confirm = assertNotNull(chat.messages.last().scheduleButton)
+        assertEquals("Tomorrow?", confirm.text)
+        assertEquals("GET", google.method)
+
+        google.respond(200)
+        assertEquals(ScheduleResult.SUCCESS, bot.tap(user, confirm))
+        val expected = Instant.parse("2026-12-21T23:00:00Z")
+        assertEquals(expected.toEpochMilliseconds(), google.event.start.dateTime.value)
+    }
+
+    @Test
+    fun multipleDatesRequireOneUnambiguousReply() = runBlocking {
+        val translation = startDatePrompt("UTC")
+
+        val reply = user.copy(messageId = 50, replyToId = translation)
+        for (text in listOf("today or tomorrow", "завтра или 2027-01-03", "2027-02-01 or 2027-02-02")) {
+            bot.onGroupChatMessage(text, reply)
+            assertEquals(translation, chat.messages.size.toLong())
+            val prompt = assertNotNull(chat.messages.last().scheduleButton)
+            assertContains(prompt.text, "just one date")
+            assertEquals(ScheduleResult.REPLY_DATE, bot.tap(user, prompt))
+        }
+        assertEquals("GET", google.method)
+        assertTrue(chat.reactions.isEmpty())
+
+        google.respond(200)
+        bot.onGroupChatMessage("today", reply.copy(messageId = 51))
+        assertEquals(Instant.parse("2026-12-20T17:00:00Z").toEpochMilliseconds(), google.event.start.dateTime.value)
+        assertEquals(EVENT_SCHEDULED_REACTION, chat.reactions[translation])
+    }
+
+    @Test
+    fun todayIsResolvedWhenConfirmedEvenAfterMidnight() = runBlocking {
+        connectCalendar()
+        bot.onPrivateChatMessage("UTC", user)
+        bot.onGroupChatMessage("at 23:55", user)
+        bot.tap(user, assertNotNull(chat.messages.last().scheduleButton))
+
+        val afterMidnight = object : Clock {
+            override fun now() = clock.now() + 1.hours
+        }
+        val restarted = BotApi(database, google.calendar, afterMidnight)
+        google.respond(200)
+        restarted.tap(user, assertNotNull(chat.messages.last().scheduleButton))
+
+        val expected = Instant.parse("2026-12-21T23:55:00Z")
+        assertEquals(expected.toEpochMilliseconds(), google.event.start.dateTime.value)
+    }
+
+    @Test
+    fun replyUsesOriginalWallTimeAcrossDaylightSavingChanges() = runBlocking {
+        connectCalendar()
+        bot.onPrivateChatMessage("Europe/Nicosia", user)
+        bot.onGroupChatMessage("at 5", user)
+        val translation = chat.messages.size.toLong()
+        val button = assertNotNull(chat.messages.last().scheduleButton)
+        bot.tap(user, button)
+
+        val other = chat.addUser(2L).copy(messageId = 50, replyToId = translation)
+        google.respond(200)
+        BotApi(database, google.calendar, clock).onGroupChatMessage("Let's do June 1", other)
+
+        val expected = Instant.parse("2027-06-01T14:00:00Z")
+        assertEquals(expected.toEpochMilliseconds(), google.event.start.dateTime.value)
+        assertEquals(button.eventId, google.event.id)
+        assertNull(chat.messages.last().scheduleButton)
+        assertEquals(
+            mapOf(50L to DATE_RECOGNIZED_REACTION, translation to EVENT_SCHEDULED_REACTION),
+            chat.reactions,
+        )
+    }
+
+    @Test
+    fun unrecognizedDateCanBeRetriedOnTheSameTranslationAfterRestart() = runBlocking {
+        val translation = startDatePrompt()
+
+        bot.onGroupChatMessage("February 30", user.copy(messageId = 50, replyToId = translation))
+        assertEquals("GET", google.method)
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals(translation, chat.messages.size.toLong())
+        val prompt = assertNotNull(chat.messages.last().scheduleButton)
+        assertContains(prompt.text, "Which day?")
+        assertEquals(ScheduleResult.REPLY_DATE, bot.tap(user, prompt))
+
+        google.respond(200)
+        val restarted = BotApi(database, google.calendar, clock)
+        restarted.onGroupChatMessage("послезавтра", user.copy(messageId = 51, replyToId = translation))
+        val expected = Instant.parse("2026-12-23T08:00:00Z")
+        assertEquals(expected.toEpochMilliseconds(), google.event.start.dateTime.value)
+        assertEquals(
+            mapOf(51L to DATE_RECOGNIZED_REACTION, translation to EVENT_SCHEDULED_REACTION),
+            chat.reactions,
+        )
+        assertEquals(translation, chat.messages.size.toLong())
+        assertNull(chat.messages.last().scheduleButton)
+    }
+
+    @Test
+    fun restrictedReactionsFallBackToRepliesOnTheRelevantMessages() = runBlocking {
+        val translation = startDatePrompt()
+        chat.allowReactions = false
+        google.respond(200)
+        bot.onGroupChatMessage("tomorrow", user.copy(messageId = 50, replyToId = translation))
+
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals("POST", google.method)
+        assertNull(chat.messages[translation.toInt() - 1].scheduleButton)
+        val (recognized, scheduled) = chat.messages.drop(translation.toInt())
+        assertEquals(50L, recognized.replyTo)
+        assertContains(recognized.text, "2026-12-22")
+        assertEquals(translation, scheduled.replyTo)
+        assertContains(scheduled.text, ScheduleResult.SUCCESS.message)
+    }
+
+    @Test
+    fun onlyRepliesToPendingTranslationsAreUsed() = runBlocking {
+        connectCalendar()
+        bot.onPrivateChatMessage("Asia/Tokyo", user)
+        bot.onGroupChatMessage("at 5", user)
+        val translation = chat.messages.size.toLong()
+        val reply = user.copy(messageId = 42, replyToId = translation)
+        bot.onGroupChatMessage("tomorrow", reply)
+        assertEquals("GET", google.method)
+
+        bot.tap(user, assertNotNull(chat.messages.last().scheduleButton))
+        bot.onGroupChatMessage("tomorrow", reply.copy(replyToId = 999))
+        bot.onGroupChatMessage("tomorrow", reply.copy(replyToId = null))
+        assertEquals("GET", google.method)
+        assertTrue(chat.reactions.isEmpty())
+    }
+
+    @Test
+    fun accessErrorOnDateReplyOffersHelpOnTheOriginalButton() = runBlocking {
+        val translation = startDatePrompt()
+        val reply = user.copy(messageId = 42, replyToId = translation)
+        google.respond(403)
+        bot.onGroupChatMessage("2027-01-03", reply)
+        assertEquals(translation, chat.messages.size.toLong())
+        val help = assertNotNull(chat.messages.last().scheduleButton)
+        assertContains(help.text, "Tap for help")
+        val instructions = bot.tap(user, help)
+        assertSharingInstructions(instructions.message)
+        assertTrue(instructions.message.length <= 200)
+        assertEquals(DATE_RECOGNIZED_REACTION, chat.reactions[42L])
+        assertNull(chat.reactions[translation])
+
+        google.respond(200)
+        bot.onGroupChatMessage("2027-01-03", reply.copy(messageId = 43))
+        assertEquals(EVENT_SCHEDULED_REACTION, chat.reactions[translation])
+        assertNull(chat.messages.last().scheduleButton)
+    }
+
+    @Test
+    fun temporaryFailureAsksForTheDateAgainOnTheSameButton() = runBlocking {
+        val translation = startDatePrompt()
+        val reply = user.copy(messageId = 50, replyToId = translation)
+
+        google.respond(500)
+        bot.onGroupChatMessage("tomorrow", reply)
+        val id = google.event.id
+        assertEquals(translation, chat.messages.size.toLong())
+        val retry = assertNotNull(chat.messages.last().scheduleButton)
+        assertContains(retry.text, "Reply with the date again")
+        assertEquals(ScheduleResult.REPLY_DATE, bot.tap(user, retry))
+
+        google.respond(200)
+        bot.onGroupChatMessage("tomorrow", reply.copy(messageId = 51))
+        assertEquals(id, google.event.id)
+        assertNull(chat.messages.last().scheduleButton)
+        assertEquals(EVENT_SCHEDULED_REACTION, chat.reactions[translation])
+    }
+
+    @Test
+    fun replyingAfterCalendarDisconnectClearsThePrompt() = runBlocking {
+        val translation = startDatePrompt()
+        bot.unsetCalendar(user)
+
+        bot.onGroupChatMessage("tomorrow", user.copy(messageId = 50, replyToId = translation))
+
+        assertEquals("GET", google.method)
+        assertTrue(chat.reactions.isEmpty())
+        assertNull(chat.messages[translation.toInt() - 1].scheduleButton)
+        assertContains(chat.messages.last().text, "/set_calendar")
+    }
+
+    @Test
+    fun twoTranslationsAcceptIndependentDates() = runBlocking {
+        connectCalendar()
+        bot.onPrivateChatMessage("Asia/Tokyo", user)
+        bot.onGroupChatMessage("at 4 and at 6", user)
+        val second = chat.messages.size.toLong()
+        val first = second - 1
+
+        fun buttonAt(id: Long) = assertNotNull(chat.messages[id.toInt() - 1].scheduleButton)
+        bot.schedule(user.copy(messageId = first), buttonAt(first))
+        bot.onGroupChatMessage("tomorrow", user.copy(messageId = 50, replyToId = second))
+        assertTrue(chat.reactions.isEmpty())
+        bot.schedule(user.copy(messageId = second), buttonAt(second))
+
+        google.respond(200)
+        bot.onGroupChatMessage("tomorrow", user.copy(messageId = 51, replyToId = first))
+        assertEquals(Instant.parse("2026-12-22T07:00:00Z").toEpochMilliseconds(), google.event.start.dateTime.value)
+
+        google.respond(200)
+        assertEquals(ScheduleResult.SUCCESS, bot.schedule(user.copy(messageId = second), buttonAt(second)))
+        assertEquals(Instant.parse("2026-12-21T09:00:00Z").toEpochMilliseconds(), google.event.start.dateTime.value)
+    }
+
+    @Test
+    fun callbackFitsTelegramAndPreservesTheEventId() {
+        assertEquals(button, ScheduleButton.parse(button.callbackData))
+        val longestZone = TimeZone.of("America/Argentina/ComodRivadavia")
+        for (mode in ScheduleButton.DateMode.entries) {
+            val original = ScheduleButton.Undated(LocalTime(23, 55), longestZone, mode)
+            assertTrue(original.callbackData.encodeToByteArray().size <= 64)
+            assertEquals(original, ScheduleButton.parse(original.callbackData))
+        }
         assertNull(ScheduleButton.parse("schedule:invalid"))
     }
 
@@ -166,10 +413,12 @@ class TestCalendar {
         val translated = assertNotNull(chat.messages.last().scheduleButton)
 
         google.respond(200)
-        val result = bot.schedule(chat.chatId, translated)
+        val result = bot.tap(user, translated)
 
         assertEquals(ScheduleResult.SUCCESS, result)
         assertEquals("POST", google.method)
+        assertNull(chat.messages.last().scheduleButton)
+        assertEquals(EVENT_SCHEDULED_REACTION, chat.reactions[chat.messages.size.toLong()])
 
         val event = google.event
         assertEquals("Event", event.summary)
@@ -184,7 +433,7 @@ class TestCalendar {
         connectCalendar()
         google.respond(403)
 
-        val result = bot.schedule(chat.chatId, button)
+        val result = bot.tap(user, button)
 
         assertEquals(ScheduleResult.NO_ACCESS, result)
         assertSharingInstructions(result.message)
@@ -196,11 +445,11 @@ class TestCalendar {
         connectCalendar()
 
         google.respond(500)
-        assertEquals(ScheduleResult.FAILED, bot.schedule(chat.chatId, button))
+        assertEquals(ScheduleResult.FAILED, bot.tap(user, button))
         assertEquals(button.eventId, google.event.id)
 
         google.respond(409)
-        assertEquals(ScheduleResult.SUCCESS, bot.schedule(chat.chatId, button))
+        assertEquals(ScheduleResult.SUCCESS, bot.tap(user, button))
         assertEquals(button.eventId, google.event.id)
     }
 }
