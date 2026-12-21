@@ -26,10 +26,10 @@ interface ScheduleContext {
     suspend fun editButton(messageId: Long, button: BotButton?)
     suspend fun editText(text: String, button: BotButton?)
     suspend fun tryReact(messageId: Long, emoji: String): Boolean
-    suspend fun sendReactionFallback(messageId: Long, text: String)
+    suspend fun sendReactionFallback(messageId: Long, text: String, parseMode: ParseMode?)
 
-    suspend fun reactOrReply(messageId: Long, emoji: String, confirmation: String) {
-        if (!tryReact(messageId, emoji)) sendReactionFallback(messageId, "$emoji $confirmation")
+    suspend fun reactOrReply(messageId: Long, emoji: String, confirmation: String, parseMode: ParseMode? = null) {
+        if (!tryReact(messageId, emoji)) sendReactionFallback(messageId, "$emoji $confirmation", parseMode)
     }
 }
 

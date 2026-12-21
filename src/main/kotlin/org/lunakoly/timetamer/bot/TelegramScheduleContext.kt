@@ -11,6 +11,7 @@ import dev.inmo.tgbotapi.types.MessageId
 import dev.inmo.tgbotapi.types.ReplyParameters
 import dev.inmo.tgbotapi.types.buttons.InlineKeyboardButtons.CallbackDataInlineKeyboardButton
 import dev.inmo.tgbotapi.types.buttons.InlineKeyboardMarkup
+import dev.inmo.tgbotapi.types.message.ParseMode
 import dev.inmo.tgbotapi.types.message.abstracts.AccessibleMessage
 import org.lunakoly.timetamer.api.BotButton
 import org.lunakoly.timetamer.api.ScheduleContext
@@ -51,10 +52,11 @@ open class TelegramScheduleContext(
         false
     }
 
-    override suspend fun sendReactionFallback(messageId: Long, text: String) {
+    override suspend fun sendReactionFallback(messageId: Long, text: String, parseMode: ParseMode?) {
         val request = SendTextMessage(
             chatId = chat,
             text = text,
+            parseMode = parseMode,
             replyParameters = ReplyParameters(chat, MessageId(messageId), allowSendingWithoutReply = true),
         )
         try {

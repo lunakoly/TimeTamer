@@ -1,5 +1,6 @@
 package org.lunakoly.timetamer.test
 
+import dev.inmo.tgbotapi.types.message.MarkdownParseMode
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -132,7 +133,8 @@ class TestCalendar {
 
         assertTrue(chat.reactions.isEmpty())
         assertEquals(99L, chat.messages.last().replyTo)
-        assertContains(chat.messages.last().text, "Done!")
+        assertEquals(MarkdownParseMode, chat.messages.last().parseMode)
+        assertEquals("$ACCEPT_REACTION Done! Send `/unset_calendar` to disconnect.", chat.messages.last().text)
     }
 
     @Test
@@ -397,6 +399,8 @@ class TestCalendar {
         assertEquals("POST", google.method)
         assertNull(chat.messages[translation.toInt() - 1].scheduleButton)
         val (recognized, scheduled) = chat.messages.drop(translation.toInt())
+        assertNull(recognized.parseMode)
+        assertNull(scheduled.parseMode)
         assertEquals(50L, recognized.replyTo)
         assertContains(recognized.text, "2026-12-22")
         assertEquals(translation, scheduled.replyTo)

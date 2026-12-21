@@ -1,5 +1,6 @@
 package org.lunakoly.timetamer.test.api
 
+import dev.inmo.tgbotapi.types.message.ParseMode
 import org.lunakoly.timetamer.api.BotButton
 import org.lunakoly.timetamer.api.ScheduleButton
 
@@ -15,6 +16,7 @@ class TestChat(val chatId: Long, vararg members: Long) {
         val button: BotButton?,
         val replyTo: Long = 0,
         val forceReply: Boolean = false,
+        val parseMode: ParseMode? = null,
     ) {
         val scheduleButton get() = button as? ScheduleButton
     }

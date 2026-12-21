@@ -193,7 +193,12 @@ class BotApi(
 
         val result = registerCalendar(context.chatId, id)
         if (result == Registration.SUCCESS) {
-            context.reactOrReply(context.messageId, ACCEPT_REACTION, "Done! Send /unset_calendar to disconnect.")
+            context.reactOrReply(
+                context.messageId,
+                ACCEPT_REACTION,
+                "Done! Send `/unset_calendar` to disconnect.",
+                parseMode = MarkdownParseMode,
+            )
         } else {
             context.reply(result.message, button = CalendarRetryButton.RETRY)
         }

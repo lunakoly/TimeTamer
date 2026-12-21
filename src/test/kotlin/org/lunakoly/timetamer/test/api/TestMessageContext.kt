@@ -33,11 +33,11 @@ data class TestMessageContext(
         button: BotButton?,
         forceReply: Boolean,
     ) {
-        chat.messages += TestChat.MessageRecord(text, quote, button, messageId, forceReply)
+        chat.messages += TestChat.MessageRecord(text, quote, button, messageId, forceReply, parseMode)
     }
 
-    override suspend fun sendReactionFallback(messageId: Long, text: String) {
-        chat.messages += TestChat.MessageRecord(text, null, null, messageId)
+    override suspend fun sendReactionFallback(messageId: Long, text: String, parseMode: ParseMode?) {
+        chat.messages += TestChat.MessageRecord(text, null, null, messageId, parseMode = parseMode)
     }
 
     override suspend fun editButton(messageId: Long, button: BotButton?) {
