@@ -3,6 +3,7 @@ package org.lunakoly.timetamer.test
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.lunakoly.timetamer.api.ACCEPT_REACTION
 import org.lunakoly.timetamer.api.BotApi
 import org.lunakoly.timetamer.db.userExists
 import org.lunakoly.timetamer.db.userTimezone
@@ -109,13 +110,18 @@ class TestChats {
             assertEquals("at 4", groupChat.messages.last().quote)
             assertEquals("Europe/Nicosia: 4:00 pm", groupChat.messages.last().text)
 
-            bot.translateTimeForMe(user2GroupContext)
+            bot.translateTimeForMe(user2GroupContext.copy(messageId = 41))
+            assertEquals(ACCEPT_REACTION, groupChat.reactions[41L])
+            assertEquals(1, groupChat.messages.size)
 
             bot.onGroupChatMessage("at 10:32 am", user1GroupContext)
             assertEquals("at 10:32 am", groupChat.messages.last().quote)
             assertEquals("Asia/Tokyo: 4:32 pm\nEurope/Nicosia: 10:32 am", groupChat.messages.last().text)
 
-            bot.stopTranslatingTimeForMe(user2GroupContext)
+            val messageCount = groupChat.messages.size
+            bot.stopTranslatingTimeForMe(user2GroupContext.copy(messageId = 42))
+            assertEquals(ACCEPT_REACTION, groupChat.reactions[42L])
+            assertEquals(messageCount, groupChat.messages.size)
 
             bot.onGroupChatMessage("at 3:00", user1GroupContext)
             assertEquals("at 3:00", groupChat.messages.last().quote)
@@ -132,6 +138,41 @@ class TestChats {
             assertEquals("at 1:00", groupChat.messages.last().quote)
             assertEquals("Europe/Nicosia: 7:00 am\nAsia/Tokyo: 1:00 pm", groupChat.messages.last().text)
         }
+    }
+
+    @Test
+    fun subscriptionChangesFallBackToRepliesWhenReactionsAreDisabled() = testSingleUser { bot, user ->
+        bot.onPrivateChatMessage("UTC", user)
+        val chat = TestChat(-100L)
+        val member = chat.addUser(user.senderId)
+        chat.allowReactions = false
+
+        bot.translateTimeForMe(member.copy(messageId = 41))
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals(41L, chat.messages.single().replyTo)
+        assertEquals("$ACCEPT_REACTION Got it!", chat.messages.single().text)
+
+        bot.stopTranslatingTimeForMe(member.copy(messageId = 42))
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals(42L, chat.messages.last().replyTo)
+        assertEquals("$ACCEPT_REACTION Done!", chat.messages.last().text)
+
+        chat.allowReactions = true
+        bot.stopTranslatingTimeForMe(member.copy(messageId = 43))
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals("You aren't subscribed to anything :)", chat.messages.last().text)
+    }
+
+    @Test
+    fun duplicateSubscriptionExplainsWhyNothingChanged() = testSingleUser { bot, user ->
+        bot.onPrivateChatMessage("UTC", user)
+        val chat = TestChat(-100L)
+        val member = chat.addUser(user.senderId)
+        bot.translateTimeForMe(member.copy(messageId = 41))
+        bot.translateTimeForMe(member.copy(messageId = 42))
+
+        assertEquals(mapOf(41L to ACCEPT_REACTION), chat.reactions)
+        assertEquals("Yep, you're already subscribed :)", chat.messages.single().text)
     }
 
     @Test
@@ -159,7 +200,10 @@ class TestChats {
         bot.deleteMe(userPrivate)
 
         bot.translateTimeForMe(user)
+        assertEquals("First, send me your timezone in DM, then repeat the request :)", user.chat.messages.last().text)
         bot.stopTranslatingTimeForMe(user)
+        assertTrue(user.chat.reactions.isEmpty())
+        assertEquals("I don't even know you :)", user.chat.messages.last().text)
     }
 
     @Test

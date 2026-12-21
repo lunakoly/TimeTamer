@@ -136,12 +136,12 @@ class BotApi(
             TranslateForMeRequestResult.SUCCESS
         }
 
-        val response = when (result) {
-            TranslateForMeRequestResult.SUCCESS -> "Got it!"
-            TranslateForMeRequestResult.ALREADY_LISTENING -> "Yep, you're already subscribed :)"
-            TranslateForMeRequestResult.UNKNOWN_USER -> "First, send me your timezone in DM, then repeat the request :)"
+        when (result) {
+            TranslateForMeRequestResult.SUCCESS -> context.reactOrReply(context.messageId, ACCEPT_REACTION, "Got it!")
+            TranslateForMeRequestResult.ALREADY_LISTENING -> context.reply("Yep, you're already subscribed :)")
+            TranslateForMeRequestResult.UNKNOWN_USER ->
+                context.reply("First, send me your timezone in DM, then repeat the request :)")
         }
-        context.reply(response)
     }
 
     enum class StopTranslatingForMeRequestResult {
@@ -170,12 +170,11 @@ class BotApi(
             StopTranslatingForMeRequestResult.SUCCESS
         }
 
-        val response = when (result) {
-            StopTranslatingForMeRequestResult.SUCCESS -> "Done!"
-            StopTranslatingForMeRequestResult.UNKNOWN_USER -> "I don't even know you :)"
-            StopTranslatingForMeRequestResult.NOT_LISTENING -> "You aren't subscribed to anything :)"
+        when (result) {
+            StopTranslatingForMeRequestResult.SUCCESS -> context.reactOrReply(context.messageId, ACCEPT_REACTION, "Done!")
+            StopTranslatingForMeRequestResult.UNKNOWN_USER -> context.reply("I don't even know you :)")
+            StopTranslatingForMeRequestResult.NOT_LISTENING -> context.reply("You aren't subscribed to anything :)")
         }
-        context.reply(response)
     }
 
     suspend fun setCalendar(context: MessageContext) {
