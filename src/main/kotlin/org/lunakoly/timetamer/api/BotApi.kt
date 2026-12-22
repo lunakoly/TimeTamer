@@ -44,7 +44,8 @@ internal const val EVENT_SCHEDULED_REACTION = "✍"
 private val calendarIdPattern = Regex("""[^@\s/:<>]+@(?:[\w-]+\.)+[\w-]+""")
 private const val CALENDAR_PROMPT =
     "Paste your Google Calendar ID here. You can find it under Settings → Integrate calendar."
-private const val INVALID_CALENDAR_PROMPT = "Please paste a valid calendar ID, like abc123@group.calendar.google.com."
+internal const val CALENDAR_ID_EXAMPLE = "abc123@group.calendar.google.com"
+private const val INVALID_CALENDAR_PROMPT = "Please paste a valid calendar ID, like $CALENDAR_ID_EXAMPLE."
 
 private const val CALENDAR_ACCESS_HELP =
     "I can't add events yet! In Google Calendar, share the calendar with $SCHEDULER_EMAIL " +

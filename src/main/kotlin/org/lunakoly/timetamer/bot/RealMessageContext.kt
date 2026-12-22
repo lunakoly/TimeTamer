@@ -18,6 +18,7 @@ import dev.inmo.tgbotapi.types.message.abstracts.CommonMessage
 import dev.inmo.tgbotapi.types.message.content.TextContent
 import dev.inmo.tgbotapi.utils.RiskFeature
 import org.lunakoly.timetamer.api.BotButton
+import org.lunakoly.timetamer.api.CALENDAR_ID_EXAMPLE
 import org.lunakoly.timetamer.api.MessageContext
 import org.lunakoly.timetamer.api.ScheduleButton
 import org.lunakoly.timetamer.quote
@@ -61,7 +62,7 @@ class RealMessageContext(
     ) {
         with(telegramBot) {
             if (quote != null) return@with quote(message, text, quote, button)
-            val markup = if (forceReply) ReplyForce.Selective("Calendar ID") else button?.markup()
+            val markup = if (forceReply) ReplyForce.Selective(CALENDAR_ID_EXAMPLE) else button?.markup()
             reply(message, text, parseMode = parseMode, replyMarkup = markup)
         }
     }
