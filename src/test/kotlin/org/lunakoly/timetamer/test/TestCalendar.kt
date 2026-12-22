@@ -548,7 +548,7 @@ class TestCalendar {
 
         val event = google.event
         assertEquals("Event", event.summary)
-        assertEquals("Scheduled by Time Tamer.", event.description)
+        assertNull(event.description)
         val start = Instant.parse("2026-12-23T14:30:00Z")
         assertEquals(start.toEpochMilliseconds(), event.start.dateTime.value)
         assertEquals((start + 1.hours).toEpochMilliseconds(), event.end.dateTime.value)

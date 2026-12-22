@@ -52,7 +52,6 @@ class GoogleCalendar(private val client: Calendar) {
         val event = Event()
             .setId(eventId)
             .setSummary("Event")
-            .setDescription("Scheduled by Time Tamer.")
             .setStart(start.asEventTime())
             .setEnd((start + 1.hours).asEventTime())
         try {

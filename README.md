@@ -95,8 +95,7 @@ You can use [@time_tamer_bot](https://t.me/time_tamer_bot) or run your own insta
                                  🤝🤖
 ```
 
-In both examples, the bot schedules a one-hour event for the specified date and time.
-The event title is `Event`, and the description is `Scheduled by Time Tamer.`
+In both examples, the bot schedules a one-hour event titled `Event` for the specified date and time.
 
 > **Note.** The bot needs permission to create events. Share the calendar with
 > `scheduler@time-tamer-bot.iam.gserviceaccount.com` and select **Make changes to events**.
