@@ -138,6 +138,22 @@ class TestCalendar {
     }
 
     @Test
+    fun unsetCalendarRepliesToTheCommandWhenReactionsAreDisabled() = runBlocking {
+        connectCalendar()
+        chat.allowReactions = false
+
+        bot.unsetCalendar(user.copy(messageId = 100))
+
+        assertTrue(chat.reactions.isEmpty())
+        assertEquals(100L, chat.messages.last().replyTo)
+        assertEquals(
+            "$ACCEPT_REACTION Done! I won't add any more events to that calendar from this chat.",
+            chat.messages.last().text,
+        )
+        assertEquals(ScheduleResult.UNSET, bot.tap(user, button))
+    }
+
+    @Test
     fun retryRechecksTheOriginalIdAndEditsTheSameMessageUntilConnected() = runBlocking {
         val longId = "a".repeat(64) + "@group.calendar.google.com"
         google.respond(404)
@@ -468,12 +484,13 @@ class TestCalendar {
     @Test
     fun replyingAfterCalendarDisconnectClearsThePrompt() = runBlocking {
         val translation = startDatePrompt()
-        bot.unsetCalendar(user)
+        bot.unsetCalendar(user.copy(messageId = 49))
+        assertEquals(translation, chat.messages.size.toLong())
 
         bot.onGroupChatMessage("tomorrow", user.copy(messageId = 50, replyToId = translation))
 
         assertEquals("GET", google.method)
-        assertTrue(chat.reactions.isEmpty())
+        assertEquals(mapOf(49L to ACCEPT_REACTION), chat.reactions)
         assertNull(chat.messages[translation.toInt() - 1].scheduleButton)
         assertContains(chat.messages.last().text, "/set_calendar")
     }

@@ -237,7 +237,11 @@ class BotApi(
         transaction(database) {
             ChatCalendarTable.deleteWhere { chatId eq context.chatId }
         }
-        context.reply("Done! I won't add any more events to that calendar from this chat.")
+        context.reactOrReply(
+            context.messageId,
+            ACCEPT_REACTION,
+            "Done! I won't add any more events to that calendar from this chat.",
+        )
     }
 
     enum class ScheduleResult(val message: String, val isError: Boolean = true) {
