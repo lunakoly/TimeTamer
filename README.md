@@ -11,20 +11,22 @@ You can use [@time_tamer_bot](https://t.me/time_tamer_bot) or run your own insta
                            ┌────────┐
                            │ /start │<
                            └────────┘
- ┌─ Time Tamer Bot ───────────────┐
- │ Hey! What's your timezone?     │
->│ Use the TZ identifier column   │
- │ from [this Wikipedia table] as │
- │ the reference                  │
- └─────────────────────────────── ↩
+ ┌─ Time Tamer Bot ────────────────┐
+ │ Hey! What's your timezone?      │
+ │ Send a one-time location so I   │
+>│ can detect it, or type a TZ     │
+ │ identifier like Asia/Tokyo.     │
+ │ [See the full list]             │
+ └──────────────────────────────── ↩
                    ┌────────────────┐
                    │ Europe/Nicosia │<
                    └────────────────┘
- ┌─ Time Tamer Bot ───────────────┐
- │ Done! Send another one to      │
->│ update or /delete_me to remove │
- │ your data.                     │
- └─────────────────────────────── ↩
+ ┌─ Time Tamer Bot ────────────────┐
+ │ Timezone set to Europe/Nicosia. │
+ │ Send another location or TZ     │
+>│ identifier to update it, or     │
+ │ /delete_me to remove your data. │
+ └──────────────────────────────── ↩
 ```
 
 ### In a Group Chat

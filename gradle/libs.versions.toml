@@ -5,6 +5,7 @@ kotlinx-serialization-version = "1.10.0"
 kotlin-exposed = "1.2.0"
 dotenv-version = "6.5.1"
 tgbotapi-version = "32.0.0"
+timeshape-version = "2026f.30"
 sqlite-jdbc-version = "3.53.0.0"
 postgresql-driver-version = "42.7.10"
 google-calendar-version = "v3-rev20261207-2.9.4"
@@ -19,6 +20,7 @@ kotlin-exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.r
 kotlin-exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "kotlin-exposed" }
 dotenv = { group = "io.github.cdimascio", name = "dotenv-kotlin", version.ref = "dotenv-version" }
 tgbotapi = { group = "dev.inmo", name = "tgbotapi", version.ref = "tgbotapi-version" }
+timeshape = { module = "net.iakovlev:timeshape", version.ref = "timeshape-version" }
 sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqlite-jdbc-version" }
 postgresql-driver = { group = "org.postgresql", name = "postgresql", version.ref = "postgresql-driver-version" }
 

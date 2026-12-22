@@ -17,6 +17,7 @@ import dev.inmo.tgbotapi.types.message.MarkdownParseMode
 import dev.inmo.tgbotapi.types.message.abstracts.AccessibleMessage
 import dev.inmo.tgbotapi.types.message.abstracts.PossiblyMarkedUp
 import dev.inmo.tgbotapi.types.message.abstracts.PossiblyReplyMessage
+import dev.inmo.tgbotapi.types.message.content.LocationContent
 import dev.inmo.tgbotapi.utils.RiskFeature
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.lunakoly.timetamer.api.BotApi
@@ -58,9 +59,11 @@ fun BehaviourContext.configurePrivateChats(botApi: BotApi) {
 
     @OptIn(RiskFeature::class)
     onContentMessage(initialFilter = { it.chat is PrivateChat && it.text?.isCommand != true }) { message ->
-        @OptIn(RiskFeature::class)
-        val text = message.text ?: return@onContentMessage
-        botApi.onPrivateChatMessage(text, createContextFor(message) ?: return@onContentMessage)
+        val context = createContextFor(message) ?: return@onContentMessage
+        when (val content = message.content) {
+            is LocationContent -> botApi.onPrivateChatLocation(content.location, context)
+            else -> message.text?.let { botApi.onPrivateChatMessage(it, context) }
+        }
     }
 }
 

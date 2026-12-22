@@ -1,5 +1,7 @@
 package org.lunakoly.timetamer.test
 
+import dev.inmo.tgbotapi.types.location.LiveLocation
+import dev.inmo.tgbotapi.types.location.StaticLocation
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -92,6 +94,32 @@ class TestChats {
             val timeZone = userTimezone(user.senderId)
             assertEquals("Asia/Tokyo", timeZone)
         }
+    }
+
+    @Test
+    fun oneTimeLocationAndTimezoneIdAreInterchangeable() = testSingleUser { bot, user ->
+        bot.onPrivateChatLocation(StaticLocation(latitude = 35.6762, longitude = 139.6503), user)
+        assertEquals("Asia/Tokyo", transaction(bot.database) { userTimezone(user.senderId) })
+        assertTrue(user.chat.messages.last().text.contains("Asia/Tokyo"))
+
+        bot.onPrivateChatMessage("Europe/Nicosia", user)
+        assertEquals("Europe/Nicosia", transaction(bot.database) { userTimezone(user.senderId) })
+
+        bot.onPrivateChatLocation(StaticLocation(latitude = 40.7128, longitude = -74.0060), user)
+        assertEquals("America/New_York", transaction(bot.database) { userTimezone(user.senderId) })
+    }
+
+    @Test
+    fun liveAndUnresolvedLocationsLeaveTimezoneUnchanged() = testSingleUser { bot, user ->
+        bot.onPrivateChatMessage("UTC", user)
+
+        bot.onPrivateChatLocation(LiveLocation(latitude = 35.6762, longitude = 139.6503), user)
+        assertTrue(user.chat.messages.last().text.contains("one-time location"))
+        assertEquals("UTC", transaction(bot.database) { userTimezone(user.senderId) })
+
+        bot.onPrivateChatLocation(StaticLocation(latitude = 91.0, longitude = 0.0), user)
+        assertTrue(user.chat.messages.last().text.contains("TZ identifier"))
+        assertEquals("UTC", transaction(bot.database) { userTimezone(user.senderId) })
     }
 
     @Test

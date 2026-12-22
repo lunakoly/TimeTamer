@@ -1,8 +1,12 @@
 package org.lunakoly.timetamer.api
 
+import dev.inmo.tgbotapi.types.location.Location
+import dev.inmo.tgbotapi.types.location.StaticLocation
 import dev.inmo.tgbotapi.types.message.MarkdownParseMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.plus
@@ -10,6 +14,7 @@ import kotlinx.datetime.todayIn
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toLocalDateTime
+import net.iakovlev.timeshape.TimeZoneEngine
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -37,6 +42,7 @@ import java.util.Locale
 import kotlin.time.Clock
 
 private val translationDateFormat = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+private val timeZoneEngine by lazy { TimeZoneEngine.initialize() }
 
 internal const val ACCEPT_REACTION = "🤝"
 internal const val EVENT_SCHEDULED_REACTION = "✍"
@@ -71,9 +77,8 @@ class BotApi(
     suspend fun start(context: MessageContext) {
         context.reply(
             "Hey! What's your timezone?\n" +
-                    "Use the *TZ identifier* column from " +
-                    "[this Wikipedia table](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones#List) " +
-                    "as the reference",
+                    "Send a one-time location so I can detect it, or type a *TZ identifier* like Asia/Tokyo.\n" +
+                    "[See the full list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones#List)",
             parseMode = MarkdownParseMode,
         )
     }
@@ -96,18 +101,40 @@ class BotApi(
 
     suspend fun onPrivateChatMessage(text: String, context: MessageContext) {
         if (text.toKotlinTimeZone() == null) {
-            context.reply("Unknown timezone, try again. Example: Europe/Nicosia")
+            context.reply("Unknown timezone. Send a TZ identifier like Asia/Tokyo or a one-time location.")
+            return
+        }
+        saveTimezone(text, context)
+    }
+
+    suspend fun onPrivateChatLocation(location: Location, context: MessageContext) {
+        if (location !is StaticLocation) {
+            context.reply("I can't use live locations. Send a one-time location or a TZ identifier like Asia/Tokyo.")
             return
         }
 
+        val zone = withContext(Dispatchers.IO) {
+            timeZoneEngine.queryAll(location.latitude, location.longitude).distinct().singleOrNull()
+        }
+        if (zone == null) {
+            context.reply("I couldn't determine your timezone. Send a TZ identifier like Asia/Tokyo.")
+            return
+        }
+        saveTimezone(zone.id, context)
+    }
+
+    private suspend fun saveTimezone(timezone: String, context: MessageContext) {
         transaction(database) {
             UserTable.upsert(UserTable.telegramUserId) {
                 it[UserTable.telegramUserId] = context.senderId
-                it[UserTable.timezone] = text
+                it[UserTable.timezone] = timezone
             }
         }
 
-        context.reply("Done! Send another one to update or /delete_me to remove your data.")
+        context.reply(
+            "Timezone set to $timezone. Send another location or TZ identifier to update it, " +
+                    "or /delete_me to remove your data."
+        )
     }
 
     enum class TranslateForMeRequestResult {
